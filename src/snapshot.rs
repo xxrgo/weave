@@ -10,7 +10,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-pub const EXTRACTOR: u32 = 41;
+pub const EXTRACTOR: u32 = 42;
 
 #[derive(Clone, Debug)]
 pub struct Input {
@@ -272,6 +272,9 @@ impl Snapshot {
             }
             if doc.entry.syntax.incomplete {
                 coverage.note("syntax incomplete");
+            }
+            if doc.entry.syntax.result_branch_limit {
+                coverage.note("result branch comparison limit");
             }
             coverage.bytes += doc.text.len();
         }

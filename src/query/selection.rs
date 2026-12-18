@@ -86,7 +86,20 @@ pub(super) fn exercises(g: &Graph<'_>, file: usize) -> BTreeSet<usize> {
     selected
 }
 
-pub(super) fn represented(hit: &Finding, earlier: &[Finding]) -> bool {
+pub(super) fn represented(hit: &Finding, earlier: &[Finding], area_seen: bool) -> bool {
+    // Copies in separate files can otherwise consume the entire first
+    // page. Keep distinct decisions and give each requested area a turn.
+    if let Some(outputs) = &hit.output_use {
+        return area_seen
+            && earlier.iter().any(|h| {
+                h.output_use.as_ref().is_some_and(|seen| {
+                    seen.width == outputs.width
+                        && seen.tested == outputs.tested
+                        && seen.used == outputs.used
+                        && h.evidence.first() == hit.evidence.first()
+                })
+            });
+    }
     if hit.kind != "alternative" {
         return false;
     }

@@ -829,6 +829,9 @@ fn score(hit: &Finding, metric: Option<&str>) -> u16 {
         "ordered_projection" => 82,
         "rollback" | "ordering_policy" | "serial_callback" => 95,
         "runtime_surface" | "stage_pair" => 96,
+        "result_branch" if hit.output_use.as_ref().is_some_and(|v| v.different_uses()) => 98,
+        // Repeating one use adds less than a concrete difference between callers.
+        "result_branch" => 72,
         "ranked_prefix" => 116,
         "ordering" => 120,
         "growth" => 110,
@@ -951,10 +954,14 @@ pub(super) fn survey(
     let mut expansions = 96usize;
     let mut witness_budget = 2048;
     let mut pair_budget = 64;
+    let mut branch_budget = crate::facts::RELATION_BUDGET;
     let mut cpp = None;
     let mut missing = false;
     if task.scope.is_some() && !paths.is_empty() {
         for (site, area, hit) in super::dispatch::survey(g.snapshot, paths, coverage) {
+            results.push((score(&hit, metric), area, site.file, hit))
+        }
+        for (site, area, hit) in super::result_branches::external(g, paths, coverage) {
             results.push((score(&hit, metric), area, site.file, hit))
         }
     }
@@ -1027,6 +1034,19 @@ pub(super) fn survey(
             consider(local(d, f, None, true));
             if task.scope.is_some() && !d.text_only {
                 consider(super::stages::find(g, s));
+                if !syntax.result_branches.is_empty()
+                    && syntax
+                        .result_branches
+                        .binary_search_by_key(&function, |b| b.site.0)
+                        .is_ok()
+                {
+                    if branch_budget > 0 {
+                        branch_budget -= 1;
+                        consider(super::result_branches::find(g, s, task, false));
+                    } else {
+                        coverage.note("result branch comparison limit");
+                    }
+                }
             }
             if task.scope.is_some() && !d.text_only && f.calls.iter().any(|c| c.name == "slice") {
                 consider(super::prefix::find(g, s));
@@ -1270,7 +1290,7 @@ pub(super) fn survey(
                 if matches!(hit.kind.as_str(), "area" | "route") != weak
                     || (pass == 0 && seen_areas.contains(area))
                     || (pass < 2 && seen_files.contains(file))
-                    || super::selection::represented(hit, &out)
+                    || super::selection::represented(hit, &out, seen_areas.contains(area))
                 {
                     continue;
                 }

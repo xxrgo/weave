@@ -296,6 +296,68 @@ fn shared_change(
         })
 }
 
+// Compare the actual producer and its readers, even when the same
+// positions are still tested. An edit to a different declaration in the
+// file changes every digest. Keep that separate from a changed decision.
+// None leaves missing, redirected and ambiguous evidence to normal review.
+fn result_changes(
+    base: &Snapshot,
+    proposal: &Snapshot,
+    original: &crate::model::Finding,
+    after: &Report,
+) -> Option<Vec<crate::model::Evidence>> {
+    let mut matches = after.findings.iter().filter(|f| {
+        f.kind == original.kind
+            && f.evidence.len() == original.evidence.len()
+            && original
+                .evidence
+                .iter()
+                .zip(&f.evidence)
+                .all(|(a, b)| a.path == b.path && a.symbol == b.symbol && a.role == b.role)
+    });
+    let proposed = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    let mut changed = Vec::new();
+    for (old, new) in original.evidence.iter().zip(&proposed.evidence) {
+        let role = match old.role.as_str() {
+            "producer_origin" => "changed_producer",
+            "unpack_test" => "changed_reader",
+            _ => continue,
+        };
+        if old.digest != new.digest
+            && !same_body(enclosing_body(base, old)?, enclosing_body(proposal, new)?)
+        {
+            let mut site = new.clone();
+            site.role = role.into();
+            changed.push(site);
+        }
+    }
+    if changed.is_empty() {
+        // Even identical findings can hide a change in the first operation
+        // applied to a value. Bind the same use on each snapshot separately.
+        let previous = crate::query::result_branches::recipients(base, original);
+        let current = crate::query::result_branches::recipients(proposal, proposed);
+        for (i, old) in previous {
+            let Some((_, new)) = current.iter().find(|(j, _)| *j == i) else {
+                let mut at = proposed.evidence.get(i)?.clone();
+                at.role = "unresolved_consumer".into();
+                return Some(vec![at]);
+            };
+            if (old.path != new.path
+                || old.symbol != new.symbol
+                || old.digest != new.digest
+                    && !same_body(enclosing_body(base, &old)?, enclosing_body(proposal, new)?))
+                && !changed.contains(new)
+            {
+                changed.push(new.clone());
+            }
+        }
+    }
+    Some(changed)
+}
+
 // A changed digest withdraws an evidence set even after a harmless edit.
 // Keep the original separating test accessible when the ranking, binding
 // or available syntax changes. Compare only the two supplied snapshots.
@@ -337,18 +399,21 @@ fn challenges(
             .collect();
         let adopted = obligations.iter().any(|o| o.proposed_use.is_some());
         let reconsider = obligations.iter().any(|o| !o.changed.is_empty());
-        let stages = if f.kind == "reuse" {
-            shared_change(base, proposal, f, after).unwrap_or_default()
-        } else if f.kind == "ranked_prefix" {
-            crate::query::prefix::remaining(base, proposal, f)
-        } else if f.kind == "parallel_result" {
-            crate::query::paired::remaining(base, proposal, f)
-        } else if f.kind == "typed_recipients" {
-            crate::query::dispatch::changed(base, proposal, f)
-        } else if f.kind == "repeated_order" {
-            crate::query::demand::changed(base, proposal, f).unwrap_or_default()
-        } else {
-            crate::query::outputs::change(base, proposal, f)
+        let stages = match f.kind.as_str() {
+            "result_branch" => match result_changes(base, proposal, f, after) {
+                Some(changed) if changed.is_empty() && obligations.is_empty() && !reduced => {
+                    continue;
+                }
+                changed => changed.unwrap_or_default(),
+            },
+            "reuse" => shared_change(base, proposal, f, after).unwrap_or_default(),
+            "ranked_prefix" => crate::query::prefix::remaining(base, proposal, f),
+            "parallel_result" => crate::query::paired::remaining(base, proposal, f),
+            "typed_recipients" => crate::query::dispatch::changed(base, proposal, f),
+            "repeated_order" => {
+                crate::query::demand::changed(base, proposal, f).unwrap_or_default()
+            }
+            _ => crate::query::outputs::change(base, proposal, f),
         };
         if !adopted
             && stages.is_empty()
@@ -373,87 +438,80 @@ fn challenges(
                 })
         });
         let branch = crate::query::reach::branch_change(base, proposal, f);
-        let (reason, next) = if reduced {
-            (
+        let first = stages.first().map(|e| e.role.as_str());
+        let (reason, next) = match (f.kind.as_str(), first) {
+            ("result_branch", Some("unresolved_consumer")) => (
+                "result_consumer_unresolved",
+                "The operation receiving this output no longer resolves. Check the coverage gap, binding and arguments before relying on the earlier result.",
+            ),
+            _ if reduced => (
                 "coverage_changed",
                 "The selected entry or its coverage changed. Resolve any new gap and trace the original path before judging the result.",
-            )
-        } else if f.kind == "reuse" && !stages.is_empty() {
-            (
+            ),
+            ("result_branch", Some("changed_consumer")) => (
+                "result_consumer_changed",
+                "An operation receiving the unpacked values changed. Replay both outcomes and check what each reader gets, even if the calls and tests stayed the same.",
+            ),
+            ("result_branch", Some(_)) => (
+                "result_path_changed",
+                "A producer or reader changed. Replay both outcomes of the original test. Check each reader separately even if the final result still agrees.",
+            ),
+            ("reuse", Some(_)) => (
                 "shared_path_changed",
                 "The shared helper changed. Check both callers separately and together. Which effects or failures must still occur, and which caller now pays for the work?",
-            )
-        } else if f.kind == "ranked_prefix" && !stages.is_empty() {
-            (
+            ),
+            ("ranked_prefix", Some(_)) => (
                 "producer_remains",
                 "The edited entry still calls an unchanged producer that appends items. Confirm which branch runs. Count items built per returned result and compare grouping before construction against limiting only the final ranking. Include unique inputs and tied scores.",
-            )
-        } else if f.kind == "parallel_result" && !stages.is_empty() {
-            (
+            ),
+            ("parallel_result", Some(_)) => (
                 "other_result",
                 "Another file still has the original call. Compare the two results on the same boundary input and control. Verify receiver identity, errors and effect order before sharing a rule.",
-            )
-        } else if stages
-            .first()
-            .is_some_and(|e| e.role == "changed_recipient")
-        {
-            (
+            ),
+            (_, Some("changed_recipient")) => (
                 "other_recipient",
                 "The proposal changes one receiver while the other implementation remains intact. Count work reaching both before and after the edit. Confirm both see the same item before moving the decision upstream.",
-            )
-        } else if stages
-            .first()
-            .is_some_and(|e| e.role == "proposed_first_call")
-        {
-            (
+            ),
+            (_, Some("proposed_first_call")) => (
                 "order_routes",
                 "The proposal retains both a direct call and a call inside the helper. A new argument or guard can make the second call a fallback. Count actual builds on a range action with and without a supplied order, and on a no-op. A cheaper algorithm alone can still run twice.",
-            )
-        } else if crate::query::platform::changed(f, proposal) {
-            (
+            ),
+            _ if crate::query::platform::changed(f, proposal) => (
                 "declarations_changed",
                 "The proposal adds type coverage while the API call is unchanged. Verify which compiler options actually apply. Run the same input with and without the method before relying on the oldest supported runtime.",
-            )
-        } else if stages.first().is_some_and(|e| e.role == "original_first") {
-            (
+            ),
+            (_, Some("original_first")) => (
                 "effect_order_changed",
                 "Two standalone calls trade places. Fail each call in turn and compare the visible prefix before retry. Check which state a concurrent reader or callback can observe between them.",
-            )
-        } else if stages.first().is_some_and(|e| e.role == "removed_call") {
-            (
+            ),
+            (_, Some("removed_call")) => (
                 "effect_removed",
                 "A standalone call disappears while the rest of the operation stays in place. Verify who now owns its effects. Compare failures, cleanup, retries and observations by other readers.",
-            )
-        } else if !stages.is_empty() {
-            (
+            ),
+            (_, Some(_)) => (
                 "consumption_changed",
                 "The proposal removes a wrapper around the same producer expression. Test whether the original took a snapshot or forced work before returning. Inject a failure after one item, mutate the source between reads and check ordering, identity, repeated access and peak memory.",
-            )
-        } else if branch.is_some() {
-            (
+            ),
+            _ if branch.is_some() => (
                 "branch_removed",
                 "The proposal returns one earlier implementation without the original guard. Replay a case from each arm, especially the displaced one. Compare values, failures and ordered effects before removing the distinction.",
-            )
-        } else if adopted {
-            (
+            ),
+            _ if adopted => (
                 "prior_option_selected",
                 "The proposal returns a call to a previously reported option. Reproduce the original blocker first. Compare the proposed result with the original guarantee and test the retry condition separately.",
-            )
-        } else if reconsider {
-            (
+            ),
+            _ if reconsider => (
                 "alternative_changed",
                 "The proposal changes a previously reported option or dependency. Replay the original failure against both implementations. Check each guarantee before redirecting callers.",
-            )
-        } else if similar {
-            (
+            ),
+            _ if similar => (
                 "same_question",
                 "A similar question remains at this operation. Check what actually changed in the work or behavior.",
-            )
-        } else {
-            (
+            ),
+            _ => (
                 "not_listed",
                 "The earlier question is no longer listed. Check whether the path changed or fell outside the returned results. Replay the original case.",
-            )
+            ),
         };
         out.push(Challenge {
             stages,

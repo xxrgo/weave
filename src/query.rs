@@ -32,6 +32,7 @@ pub(crate) mod reach;
 mod receivers;
 mod repetition;
 mod representations;
+pub(crate) mod result_branches;
 mod reuse;
 mod routes;
 mod scan;
@@ -488,6 +489,11 @@ fn scoped(
         }
         let selected = task.selected(&root.symbol);
         if task.scope.is_some()
+            && let Some(hit) = result_branches::find(&g, site, task, true)
+        {
+            return entry::attach(hit, source.clone());
+        }
+        if task.scope.is_some()
             && let Some(hit) = prefix::find(&g, site)
                 .or_else(|| paired::find(&g, site))
                 .or_else(|| stages::find(&g, site))
@@ -728,7 +734,8 @@ fn qualified(
         }
     };
     let hit = if task.scope.is_some() {
-        scan::prefer(hit, demand::find(&graph, site, task), task)
+        let prior = scan::prefer(hit, demand::find(&graph, site, task), task);
+        scan::prefer(prior, result_branches::find(&graph, site, task, true), task)
     } else {
         hit
     };

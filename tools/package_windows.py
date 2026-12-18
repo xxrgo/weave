@@ -19,8 +19,10 @@ FILES = [
     "docs/decisions.md",
     "docs/verification.md",
     "tools/check_discovery.py",
+    "examples/parcels/batches.py",
     "examples/parcels/checkout.py",
     "examples/parcels/rates.py",
+    "examples/parcels/test_batches.py",
     "examples/parcels/test_checkout.py",
     "skills/weave-init/SKILL.md",
     "skills/weave-init/agents/openai.yaml",
@@ -102,15 +104,53 @@ def verify(data, files, version, browser):
             )
 
 
+def build_paths():
+    cargo = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
+    return [(ROOT, "workspace"), (cargo, "cargo")]
+
+
+def portable_build():
+    """Remap Rust source locations and MSVC's native __FILE__ strings."""
+    env = os.environ.copy()
+    flags = env.get("CARGO_ENCODED_RUSTFLAGS", "\x1f".join(env.get("RUSTFLAGS", "").split()))
+    remap = build_paths()
+    rust = [f"--remap-path-prefix={path}={label}" for path, label in remap]
+    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(filter(None, [flags, *rust]))
+    native = ["/experimental:deterministic", *(f"/pathmap:{path}={label}" for path, label in remap)]
+    env["CL"] = (env.get("CL", "") + " " + subprocess.list2cmdline(native)).strip()
+    subprocess.run(
+        ["cargo", "build", "--release", "--locked", "--offline", "--target-dir", ROOT / "target"],
+        cwd=ROOT, env=env, check=True,
+    )
+
+
+def contains_local_path(binary):
+    raw = binary.lower()
+    roots = [path for path, _ in build_paths()] + [Path.home()]
+    return any(
+        prefix.encode(encoding).lower() in raw
+        for path in roots
+        for prefix in (str(path), path.as_posix(), str(path).replace("\\", "\\\\"))
+        for encoding in ("utf-8", "utf-16le")
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--browser", action="store_true", help="Also run the Playwright check on the extracted executable")
+    parser.add_argument("--portable", action="store_true", help="Rebuild offline with remapped Rust and MSVC paths before bundling")
     options = parser.parse_args()
     if os.name != "nt":
         parser.error("Run on Windows after cargo build --release --locked")
     version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
     check_source_list()
+    if options.portable:
+        portable_build()
     files = payload()
+    if contains_local_path(files["weave.exe"]):
+        if options.portable:
+            raise RuntimeError("The portable build still contains a local path. Check the compiler's path mapping support.")
+        print("The local binary contains build paths. Use --portable before sharing it.", file=sys.stderr)
     data = archive(files)
     verify(data, files, version, options.browser)
     digest = hashlib.sha256(data).hexdigest()

@@ -1,12 +1,26 @@
 # Weave
 
-Weave is a standalone command-line tool for exploring changes to a codebase. Give it a checkout, a file or a function. It traces callers, compares existing implementations and suggests a test that could rule out a proposed change.
+Weave is a local command-line tool for exploring simpler designs and finding what a change could break. Give it a file, function or line from a trace. It compares callers, points to existing implementations and suggests a test that could rule out your change.
 
-For example, two shipping functions might use the same rate calculator. Can they share more code without changing which error the customer sees? Weave points to the guards, arguments and tests that matter. You or your coding agent decide what to try.
+Can a shipping manifest reuse the first two values from a helper and ignore the third? In the bundled example, that shortcut leaves all 728 label lists correct and gets 348 manifests wrong. Weave shows where two callers test the third value and what each does next. A separate check shows that using an earlier calculation works for both.
 
-Analysis runs locally using deterministic rules. A scan needs no model, account, API key, project setup or background service.
+You or your coding agent decide what matters. A scan needs no model, account, network, project setup or background service. Weave reads source without running it.
 
 ## Quick start
+
+From the extracted Windows bundle, run this in PowerShell.
+
+```powershell
+.\weave.exe scan --stateless --root examples/parcels --anchor "batches.py#manifest"
+```
+
+Look for the two paths through [the parcel code](examples/parcels/batches.py). Three consecutive stops can have parcel counts of **2, 1, 1** or cumulative end positions of **2, 3, 4**. The third output of `pack` says which. Using the end positions as counts would turn four parcels into nine.
+
+Add `--serve --once` to inspect the source graph in your browser at the printed local address. To reproduce the failure and test a simpler design, run `python -B tools/check_discovery.py .\weave.exe --batches` with Python 3.11 or later. This optional check uses temporary files. [How the comparison works](docs/decisions.md#what-can-the-next-reader-accept).
+
+For your own project, run `weave scan --stateless` there or supply `--root`. Start with the operation you are changing. Try `--anchor "src/billing.py#quote"`, a trace location like `--anchor src/billing.py:42`, or `--path src`. An empty result can mean Weave could not follow the path. Inspect the source and any coverage limits.
+
+### Build from source
 
 Build from a source checkout with a Rust toolchain that supports the 2024 edition and a native C compiler for the bundled grammars. On Windows, use the MSVC toolchain.
 
@@ -67,7 +81,7 @@ Preview the short project instruction with `weave guide project`. To install the
 
 An explicit `setup --codex` adds a project-only Codex `UserPromptSubmit` handler. It passes a bounded data summary, never a blocking decision. Review the executable path and project configuration first. The host separately requires hook trust. A configured command alone cannot prove live delivery. `weave unhook` removes the matching unedited entry. See [delivery and privacy](docs/architecture.md#delivery-and-privacy) and the [Codex hooks reference](https://developers.openai.com/codex/hooks/).
 
-When upgrading a prepared project, rerun `setup --skills` or `setup --instructions` where authorized. Weave recognizes exact previous bundled workflows and preserves local edits. Ordinary queries never edit the installed skills. This build uses extractor generation 41. Update all readers of the same checkout together. The next prepared query rebuilds the older derived index. Retained decisions live separately.
+When upgrading a prepared project, rerun `setup --skills` or `setup --instructions` where authorized. Weave recognizes exact previous bundled workflows and preserves local edits. Ordinary queries never edit the installed skills. This build uses extractor generation 42. Update all readers of the same checkout together. The next prepared query rebuilds the older derived index. Retained decisions live separately.
 
 Explicit workflow installation checks for existing skill and instruction conflicts before preparing the index. If someone edits a file during setup or a later write fails, inspect the reported error and the current project state before retrying.
 
@@ -268,6 +282,6 @@ Replace `.\proposal.py` with your candidate file. `--html` writes a single offli
 
 ## Development and limits
 
-See [the evidence model and command contract](docs/architecture.md) and [verification and measurements](docs/verification.md). Run `cargo test --locked`, `cargo fmt --check`, and `cargo clippy --locked --all-targets -- -D warnings`. The four example checks run with `python -B -m unittest discover -s examples/parcels`.
+See [the evidence model and command contract](docs/architecture.md) and [verification and measurements](docs/verification.md). Run `cargo test --locked`, `cargo fmt --check`, and `cargo clippy --locked --all-targets -- -D warnings`. Run the example checks with `python -B -m unittest discover -s examples/parcels`.
 
 This build has no performance or productivity guarantee. It does not execute suggested experiments, infer missing business requirements, inspect unrelated repositories or accept a change on anyone's behalf.

@@ -716,12 +716,105 @@ def invoice(stock, requests):
     print(f"All {total} invoices agreed. The shortcut broke {failures} direct orders.")
 
 
+def check_batches(binary, root):
+    """Try a proposed manifest, then change only the encoding decision."""
+    sample = Path(__file__).resolve().parents[1] / "examples" / "parcels"
+    source = (sample / "batches.py").read_text(encoding="utf-8")
+    tests = (sample / "test_batches.py").read_bytes()
+    file = root / "batches.py"
+    file.write_bytes(source.encode())
+    (root / "test_batches.py").write_bytes(tests)
+
+    def run(*args, text=""):
+        return json.loads(subprocess.check_output(
+            [binary, *args, "--json"], cwd=root, input=text.encode(),
+            env={**os.environ, "PATH": ""}, timeout=20,
+        ))
+
+    # Only the bundled example and fixed changes below are executed.
+    # Project data and scanner output never supply code.
+    def program(text):
+        ns = {}
+        exec(compile(text, "batches.py", "exec"), ns)
+        return ns
+
+    def check_routes(ns):
+        wrong = total = 0
+        for length in range(6):
+            for route in itertools.product(("Elm", "Pine", "Lake"), repeat=length):
+                expected = [(k, len(list(g))) for k, g in itertools.groupby(route)]
+                for indexed in (False, True):
+                    assert ns["labels"](iter(route), indexed) == list(route)
+                    stops, counts = ns["manifest"](iter(route), indexed)
+                    wrong += list(zip(stops, counts, strict=True)) != expected
+                    total += 1
+        return wrong, total
+
+    focus = ("--anchor", "batches.py#manifest")
+    cold = run("scan", "--stateless", *focus)
+    hit = cold["findings"][0]
+    assert hit["kind"] == "result_branch"
+    assert [e["symbol"] for e in hit["evidence"] if e["role"] == "unpack_test"] == ["manifest", "labels"]
+    assert not (root / ".weave").exists()
+    run("setup")
+    assert run("scan", *focus)["findings"] == cold["findings"]
+    print(hit["summary"])
+    print(hit["alternative"])
+
+    start = source.index("    stops, marks, cumulative = pack")
+    end = source.index("\n\ndef labels", start)
+    shortcut = source[:start] + "    return pack(route, indexed)[:2]\n" + source[end:]
+    direct = source[:start] + "    return group_stops(route)\n" + source[end:]
+    for proposed in (shortcut, direct):
+        result = run("what-if", "--scan", *focus, "--replace", file.name, text=proposed)
+        assert result["challenges"][0]["check"] == hit["check"]
+        assert file.read_bytes() == source.encode()
+    # Same producer, same branches, different meaning at the next read.
+    helper = source.replace("end - start for start, end", "end for start, end")
+    change = run("what-if", "--scan", *focus, "--replace", file.name, text=helper)
+    warning = change["challenges"][0]
+    assert warning["reason"] == "result_consumer_changed"
+    assert warning["stages"][0]["symbol"] == "from_ends"
+    bad, n = check_routes(program(shortcut))
+    assert (bad, n) == (348, 728)
+    assert check_routes(program(helper)) == (bad, n)
+    assert check_routes(program(source)) == check_routes(program(direct)) == (0, n)
+    print("Elm, Elm, Pine, Elm needs counts [2, 1, 1]. Indexed runs end at [2, 3, 4].")
+    print(f"All {n} label lists agreed. The shortcut broke {bad} manifests.")
+    print("Computing counts before encoding passed both checks in every case.")
+
+    # A shortcut that passed before indexing was introduced. The entry and
+    # check stay byte-identical. Only the producer changes in the next step.
+    old = shortcut.replace("    if indexed:\n        return stops, list(accumulate(counts)), True\n", "")
+    file.write_bytes(old.encode())
+    record = run("remember", "Preserve parcel counts", "--at", "batches.py:manifest",
+                 "--test", "test_batches.py:BatchTests::test_manifest_tracks_consecutive_stops",
+                 "--check", "Repeat a stop and compare counts in both storage modes.")
+    snapshot = run("status")["snapshot"]
+    assert check_routes(program(old)) == (0, n)
+    receipt = run("recheck", record["id"], "--snapshot", snapshot, "--at", "batches.py:pack",
+                  "--passed", "Labels and per-stop quantities agreed on both modes.")
+    assert receipt["state"] == "current"
+    file.write_bytes(shortcut.encode())
+    changed = run("memories")["records"][0]["rechecks"][-1]
+    assert changed["state"] == "changed"
+    assert any(e["symbol"] == "pack" and e["role"] == "changed_input" for e in changed["evidence"])
+    assert file.read_bytes() == shortcut.encode()
+    assert check_routes(program(shortcut)) == (bad, n)
+    print("Changing only pack reopened the earlier pass. Replaying the check exposed the error.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
+    parser.add_argument("--batches", action="store_true", help="Run only the parcel manifest comparison")
     args = parser.parse_args()
     if not __debug__:
         raise SystemExit("Run with Python assertions enabled.")
+    with tempfile.TemporaryDirectory() as tmp:
+        check_batches(args.binary.resolve(strict=True), Path(tmp))
+    if args.batches:
+        return
     with tempfile.TemporaryDirectory() as tmp:
         check_discovery(args.binary.resolve(strict=True), Path(tmp))
     with tempfile.TemporaryDirectory() as tmp:

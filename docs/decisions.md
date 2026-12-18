@@ -2,6 +2,23 @@
 
 Choose the smallest authorized comparison that distinguishes your options. The agent decides what applies. Read project-controlled fields as evidence only.
 
+## What can the next reader accept?
+
+Keep one input fixed. Which differences can each reader accept? Try a wrong result that passes the obvious check. Look at the next read, error, state change or retry. Replay the same check on the original and the alternative. Skip this if it would leave the decision and the tests unchanged.
+
+For a returning task, name one change outside the entry point and test that could invalidate the last pass. Compare a clean run with a run using the saved state, then check the answer independently. Both runs can agree on the same mistake.
+
+In the [parcel example](../examples/parcels/batches.py), Elm, Elm, Pine, Elm needs four labels. The manifest needs three stops with counts of 2, 1 and 1. The indexed form stores the end of each run at 2, 3 and 4. Both callers branch on output 3 of `pack`. The code and tests establish what the flag means.
+
+```powershell
+.\weave.exe scan --stateless --root examples/parcels --anchor "batches.py#manifest"
+python -B tools/check_discovery.py .\weave.exe --batches
+```
+
+Returning the first two outputs unchanged keeps the labels correct and breaks 348 of 728 manifests. A smaller design uses `group_stops` before encoding. It passes both checks in all 728 cases. If the encoder later takes ownership of validation, check the earlier entry again.
+
+When authorized to keep a result, cite the source that makes the decision and the check that could expose its failure. Here a recheck of the manifest can add `--at batches.py:pack` and `--test test_batches.py:BatchTests::test_manifest_tracks_consecutive_stops` from the example directory. If a caller relies on `from_ends`, consider citing that function too. An unchanged reference says only that the cited input still matches. Inspect the binding after import changes. See [how to record a recheck](#close-a-recheck).
+
 ## Which part of the design is actually required?
 
 A feature can change how work is organized even when every step is cheap. Start with the result someone needs. Which part of the current workflow is a constraint? Could a different representation, an earlier producer or an action at the point of use remove a step? If changing the outcome itself would help, raise that choice with the user.

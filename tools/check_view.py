@@ -714,6 +714,38 @@ def _check_runtime_surface(exe, work, page):
     assert not (project / ".weave").exists()
 
 
+def _check_result_branches(exe, sample, work, page):
+    project = work / "batch comparison"
+    project.mkdir()
+    source = (sample / "batches.py").read_bytes()
+    (project / "batches.py").write_bytes(source)
+    proposal = source.replace(b"if indexed:", b"if not indexed:")
+    report = work / "batches.html"
+    report.write_bytes(command(exe, project, "what-if", "--scan", "--stateless",
+                               "--anchor", "batches.py#manifest", "--replace", "batches.py",
+                               "--html", stdin=proposal))
+    for width in (1440, 390, 320):
+        page.set_viewport_size({"width": width, "height": 920})
+        page.goto(report.as_uri())
+        diagram = page.locator(".diagram")
+        assert diagram.locator(".node").count() == 7
+        assert diagram.locator(".edge").count() == 6
+        assert diagram.locator(".node").filter(has_text="Unpack and test").count() == 2
+        assert diagram.locator(".node").filter(has_text="Other path").count() == 2
+        for action in ("Return directly", "from_ends", "print_to_ends", "print_counts"):
+            assert action in diagram.inner_text(), (action, diagram.inner_text())
+        assert "output 3" in page.locator("#finding-detail").inner_text()
+        diagram.locator("[data-key=dg-ev-4]").click()
+        line = source[:source.index(b"    stops, marks", source.index(b"def labels"))].count(b"\n") + 1
+        assert f"batches.py:{line}" in page.locator(".origin").inner_text()
+        page.get_by_role("tab", name="Proposed replacement").click()
+        challenge = page.get_by_role("region", name="Challenge the proposal").inner_text()
+        assert "Replay both outcomes" in challenge and "output 3" in challenge, challenge
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    assert (project / "batches.py").read_bytes() == source
+    assert not (project / ".weave").exists()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -745,6 +777,7 @@ def main():
             _check_project_map(exe, Path(tmp), page)
             _check_stage_challenges(exe, Path(tmp), page)
             _check_runtime_surface(exe, Path(tmp), page)
+            _check_result_branches(exe, args.sample.resolve(), Path(tmp), page)
             network = [url for url in requests if not url.startswith("file:")]
             assert len(network) == 1 and network[0].startswith("http://127.0.0.1:"), network
             assert not problems, problems

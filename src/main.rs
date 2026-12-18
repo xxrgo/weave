@@ -31,7 +31,12 @@ use std::{
 use terms::Task;
 
 #[derive(Parser)]
-#[command(version, about = "Find a grounded first move before editing a checkout", long_about=None)]
+#[command(
+    version,
+    about = "Trace callers and find a check that could rule out a code change",
+    long_about = None,
+    after_help = "Start in a checkout, with no setup\n  weave scan --stateless\n  weave scan --stateless --anchor \"file.py#function\"\n\nTry the bundled example from the extracted folder\n  weave scan --stateless --root examples/parcels --anchor \"batches.py#manifest\"\n  weave guide checks"
+)]
 struct Cli {
     /// Limit analysis to this tree. Defaults to the current directory.
     #[arg(long, global = true, default_value = ".")]
@@ -59,11 +64,11 @@ struct Cli {
 enum Command {
     /// Investigate a task using local source, calls and tests.
     Ask(Ask),
-    /// Compare opportunities from the source graph, without a search phrase.
+    /// Start from a checkout, file, symbol, line range or measured call.
     Scan(Scan),
     /// Map components, source paths, cross-component calls, tests and review gaps.
     Map(initialization::map::Options),
-    /// Print an embedded agent workflow for setup or ordinary investigation.
+    /// Print the setup, task or checks guide, or the project instruction.
     Guide {
         #[arg(default_value="init",value_parser=["init","task","checks","project"])]
         topic: String,

@@ -416,7 +416,36 @@ impl Sample {
                     path.evidence = evidence;
                 }
             }
-            (question(alternative), format!("{probe}{contrast} {whole}"))
+            let mut check = question(alternative);
+            let mut follow = format!("{probe}{contrast} {whole}");
+            if let (Some(edge), Some(other)) = (path.edge, alternative)
+                && !path.reported_override
+                && !path.reported_member
+                && let Some((reader, proof)) = super::consumers::reader(g, edge, path.site, other)
+            {
+                let reader = &g.function(reader).name;
+                let candidate = format!(
+                    "Could {} replace the work on {label} before {reader}?",
+                    g.function(other).name
+                );
+                let extra = if self.work.is_some() {
+                    contrast
+                } else {
+                    "Compare the next read or retry."
+                };
+                let test = format!(
+                    "{probe}For the same input, which differences can {reader} accept? Try a wrong result that passes the first check. Replay both versions at {reader}. {extra} {whole}"
+                );
+                let count = path.evidence.len();
+                path.evidence.extend(proof);
+                if fits(&format!("{counts}. {candidate}"), &test, &path.evidence, 64) {
+                    check = candidate;
+                    follow = test;
+                } else {
+                    path.evidence.truncate(count);
+                }
+            }
+            (check, follow)
         };
         let mut question = Observation {
             metric: metric.into(),

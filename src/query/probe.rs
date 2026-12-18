@@ -240,6 +240,13 @@ pub fn missing(mut report: Report, task: &Task) -> Report {
             "elapsed_time" => {
                 "Measure the whole user operation. Trace the slow case and estimate what remains if each candidate costs nothing."
             }
+            _ if report
+                .findings
+                .first()
+                .is_some_and(|h| h.output_use.is_some()) =>
+            {
+                "Does one reader need the same form on both paths? Try a producer option or an earlier result that supplies it directly."
+            }
             _ => {
                 "Trace the whole operation on one representative case. Test whether a stage could disappear while preserving its guarantees."
             }

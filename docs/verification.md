@@ -12,21 +12,27 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 python -B -m unittest discover -s examples/parcels
 cargo build --release --locked
+python -B tools/check_discovery.py target/release/weave.exe --batches
 python -B tools/check_view.py target/release/weave.exe
 python -B tools/check_discovery.py target/release/weave.exe
-python -B tools/package_windows.py --browser
+python -B tools/package_windows.py --portable --browser
 ```
 
 The browser check defaults to Chromium. Append `--engine firefox` or `--engine webkit` to the `tools/check_view.py` command to run the same checks with those Playwright browsers installed.
 
 The packaging tool selects explicit input files, compares archive members and hashes, extracts into a disposable directory, and verifies the compiled CLI and both embedded skills. The optional browser flag exercises the extracted binary. The generated archive is unsigned.
 
+For a bundle intended for other people, `--portable` rebuilds offline with path mapping for Rust and the native parser. This needs cached dependencies and MSVC support for `/experimental:deterministic` and `/pathmap`. Packaging stops if a checked checkout, Cargo home or home directory path remains in the executable. Review the files separately before distribution. Without `--portable`, the tool packages the existing local release and warns about detected build paths.
+
 ## Evidence from this build
 
-Windows x86-64, Rust 1.96.0 and Python 3.13.1. The functional suite passed 538 Rust tests and four separate example checks. The browser check passed in headless Chromium 134.0.6998.35, WebKit 18.4 and Firefox 135.0. Tests cover the following journeys.
+Windows x86-64, Rust 1.96.0 and Python 3.13.1. The functional suite passed 553 Rust tests and seven separate example checks. The browser check passed in headless Chromium 134.0.6998.35, WebKit 18.4 and Firefox 135.0. Tests cover the following journeys.
 
 | Journey | What was checked |
 | --- | --- |
+| Conditional outputs | Start at a producer, a caller or a source range. Check separate first uses, renamed imports, discarded and shadowed values, unrelated diagnostics, changed helpers and loss of resolution. Compare the JSON positions and both paths in the offline view. |
+| Repeated evidence | Seven similar readers share one comparison. Check that a different caller remains visible, exact lookups still work, and exhausting the branch budget preserves unrelated operations. |
+| Measured replacements | Change the next reader with the same proposed replacement. Require the cited reader to match the measured call. Withhold the link on a different call, ambiguous binding or reassignment. |
 | Source handoff | Project-relative symbols, owners, diagnostic positions and ranges from existing tools. No prompt or external program is required. Missing names stay scoped. Exact text remains available without a parser. |
 | Ranges crossing declarations | Keep the entry unresolved and offer bounded, reusable anchors. Exclude missing names, ambiguous definitions and invalid windows. |
 | Request order | Compare two inputs to a shared loop, check the later keyed write and try misleading bindings. Exercise measurements through a nested range, exact source coordinates, edits, reversions and prepared queries. |
@@ -79,6 +85,8 @@ Codex CLI 0.178.0 listed the generated project hook as untrusted in a temporary 
 With a relevant assertion and a local import, the same ordinary description identified the operation and the two scan sites. Conflicting targets, a shadowed name and misleading imports withheld that route. A separate case reached the same operation from a selected failing assertion through two thin callers. These are functional checks of the CLI and optional delivery protocol. They do not establish general natural language understanding or an improvement in agent outcomes.
 
 ## Reproduce work removal
+
+For a short first run, add `--batches` to the discovery command. It enumerates every route of zero through five parcels over three addresses in both storage modes. The independent reference groups consecutive stops. Two shortcuts keep every label list correct and each breaks 348 of 728 manifests. Bypassing encoding for the manifest preserves both outputs. The same script records a pass in a temporary project, changes just the producer and checks whether the original evidence needs review. This tests input tracking and the separate behavioral check.
 
 The same [executable checks](../tools/check_discovery.py) include a shared producer with two callers. A count-only test passed when the proposed producer dropped its rows. Export then failed. For the same immutable input, sharing the validated result reduced six conversions to three and preserved both results. Reading only the input length would have skipped rejection of a bad row. The script exercises a zero-finding scan and a [proposal with a baseline observation](architecture.md#following-a-workload).
 

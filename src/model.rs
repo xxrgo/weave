@@ -291,8 +291,34 @@ pub struct Connection {
     pub time_bound: Option<TimeBound>,
 }
 
+/// Positions are one-based, as shown in the terminal. Each reader cites a
+/// contiguous triple in the finding (unpack and test, true use, other use).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutputComparison {
+    pub width: usize,
+    pub tested: usize,
+    pub used: Vec<usize>,
+    pub readers: Vec<OutputReader>,
+}
+
+impl OutputComparison {
+    pub(crate) fn different_uses(&self) -> bool {
+        matches!(self.readers.as_slice(), [a,b]
+            if a.then_use != b.then_use || a.other_use != b.other_use)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutputReader {
+    pub test_index: usize,
+    pub then_use: crate::facts::BranchUse,
+    pub other_use: crate::facts::BranchUse,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finding {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_use: Option<Box<OutputComparison>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recheck: Option<Recheck>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

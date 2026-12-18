@@ -6,7 +6,7 @@ use super::{
     start_line,
     work::field,
 };
-use crate::facts::{RELATION_BUDGET, RangeInput, Relation, Syntax};
+use crate::facts::{RELATION_BUDGET, RangeInput, Relation, ResultBranch, Syntax};
 use std::collections::BTreeMap;
 
 type Location = (usize, usize); // function and call, in this file
@@ -17,6 +17,9 @@ pub(super) struct Catalog {
     generated: Vec<(Location, usize)>,
     ordered: Vec<Ordered>,
     unpacked: Vec<Unpack>,
+    branches: Vec<ResultBranch>,
+    // A global or nonlocal directive makes local unpack evidence ambiguous.
+    pub(super) nonlocal: std::collections::BTreeSet<usize>,
 }
 
 struct Ordered {
@@ -38,7 +41,7 @@ fn identifier(n: Node) -> bool {
     n.kind() == "identifier" && n.byte_range().len() <= 72
 }
 
-fn unpack(call: Node, src: &str, location: Location) -> Option<Unpack> {
+fn unpack<'a>(call: Node, src: &'a str) -> Option<Vec<&'a str>> {
     let stmt = call.parent()?;
     let pattern = field(
         stmt,
@@ -52,8 +55,8 @@ fn unpack(call: Node, src: &str, location: Location) -> Option<Unpack> {
     if !matches!(
         pattern.kind(),
         "pattern_list" | "tuple_pattern" | "array_pattern"
-    ) || !(2..=4).contains(&pattern.named_child_count())
-        || pattern.child_count() > 11
+    ) || !(2..=8).contains(&pattern.named_child_count())
+        || pattern.child_count() > 19
     {
         return None;
     }
@@ -74,14 +77,10 @@ fn unpack(call: Node, src: &str, location: Location) -> Option<Unpack> {
             gap = false;
         }
     }
-    Some(Unpack {
-        location,
-        width: names.len(),
-        next: pass_to_next(stmt, &names, src),
-    })
+    (names.len() == pattern.named_child_count()).then_some(names)
 }
 
-fn pass_to_next(binding: Node, names: &[&str], src: &str) -> Option<(u32, String, usize)> {
+fn statement(binding: Node) -> Option<Node> {
     let statement = match binding.kind() {
         "assignment" | "variable_declarator" => {
             let p = binding.parent()?;
@@ -94,6 +93,10 @@ fn pass_to_next(binding: Node, names: &[&str], src: &str) -> Option<(u32, String
         }
         _ => binding,
     };
+    Some(statement)
+}
+
+fn pass_to_next(statement: Node, names: &[&str], src: &str) -> Option<(u32, String, usize)> {
     let next = peel(statement.next_named_sibling()?)?;
     let call = match next.kind() {
         "assignment" => field(next, "right")?,
@@ -353,16 +356,28 @@ impl Catalog {
         i: usize,
         f: &Function,
     ) -> Option<RangeInput> {
-        if args.is_empty() || args.len() >= MAX_ARGS || call.byte_range().len() > 1024 {
+        if args.len() >= MAX_ARGS || call.byte_range().len() > 1024 {
             return None;
         }
         let site = (i, f.calls.len());
-        if self.unpacked.len() < LIMIT
-            && let Some(binding) = unpack(call, src, site)
-        {
-            self.unpacked.push(binding);
+        if let Some(names) = unpack(call, src) {
+            let stmt = statement(call.parent()?);
+            if let Some(stmt) = stmt
+                && !self.nonlocal.contains(&i)
+                && self.branches.len() <= RELATION_BUDGET
+                && let Some(branch) = super::result_branches::observe(stmt, &names, src, site, lang)
+            {
+                self.branches.push(branch);
+            }
+            if !args.is_empty() && names.len() <= 4 && self.unpacked.len() < LIMIT {
+                self.unpacked.push(Unpack {
+                    location: site,
+                    width: names.len(),
+                    next: stmt.and_then(|stmt| pass_to_next(stmt, &names, src)),
+                });
+            }
         }
-        if !field(call, "function").is_some_and(identifier) {
+        if args.is_empty() || !field(call, "function").is_some_and(identifier) {
             return None;
         }
         let plain = |slot| {
@@ -413,6 +428,12 @@ impl Catalog {
     }
 
     pub(super) fn finish(self, s: &mut Syntax, lang: Lang) {
+        if !s.incomplete {
+            s.result_branch_limit = self.branches.len() > RELATION_BUDGET;
+            s.result_branches = self.branches;
+            s.result_branches.truncate(RELATION_BUDGET);
+            s.result_branches.sort_unstable_by_key(|b| b.site);
+        }
         if s.incomplete
             || (self.generated.is_empty() || self.ordered.is_empty()) && self.unpacked.len() < 2
         {

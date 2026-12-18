@@ -16,6 +16,38 @@ fn field<'a>(g: &Graph<'a>, e: Edge) -> Option<(&'a str, u32)> {
         .then_some((name, h.line))
 }
 
+/// Keep the observed replacement tied to the reader of this exact call.
+/// A neighboring invocation, or another call on the same line, is not a
+/// handoff. Re-resolve both ends, including aliases, on the current bytes.
+pub(super) fn reader(
+    g: &Graph<'_>,
+    edge: Edge,
+    producer: Site,
+    alternative: Site,
+) -> Option<(Site, [Evidence; 2])> {
+    let owner = edge.owner;
+    let h = g.function(owner).handoff.as_deref()?;
+    let OutputUse::Argument(name) = &h.output else {
+        return None;
+    };
+    if experiment::bind_call(g, owner, &h.producer.0, h.producer.1, None, true)
+        != Some((edge, producer))
+    {
+        return None;
+    }
+    let (_, reader) = experiment::bind_call(g, owner, name, h.line, None, true)?;
+    if [producer, alternative].contains(&reader) {
+        return None;
+    }
+    Some((
+        reader,
+        [
+            g.doc(owner).cite(h.line, name, "consumer_call"),
+            g.cite(reader, g.function(reader).start, "consumer"),
+        ],
+    ))
+}
+
 /// Prefer an actual different requirement over an unrelated similarly named
 /// producer. Only the selected site has any measurement attached to it.
 pub(super) fn contrast(g: &Graph<'_>, edge: Edge, producer: Site, question: &mut Observation) {

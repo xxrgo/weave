@@ -42,6 +42,13 @@ pub struct Syntax {
     /// are local to the exact source digest, never shared between files.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relations: Vec<Relation>,
+    /// Sparse, in (function, call) order. No per-call storage on other paths.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub result_branches: Vec<ResultBranch>,
+    /// Only this optional comparison reached its limit. The function
+    /// boundaries and unrelated call facts remain usable.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub result_branch_limit: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub field_sources: Vec<FieldSource>,
     /// Module-level Python class heads, including ambiguous or unsupported bases.
@@ -128,6 +135,28 @@ impl Syntax {
 
 /// Maximum number of file-local comparisons inspected in one investigation.
 pub(crate) const RELATION_BUDGET: usize = 128;
+
+/// A test of one unpacked position followed by two different first uses
+/// of other positions. Offsets and bit positions are zero-based. No
+/// assumption about the producer, possible values or runtime reachability.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct ResultBranch {
+    pub site: (usize, usize),
+    pub width: usize,
+    pub tested: usize,
+    pub condition: u32,
+    pub shared: u8,
+    pub yes: (u32, BranchUse),
+    pub other: (u32, BranchUse),
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", content = "callee", rename_all = "snake_case")]
+pub enum BranchUse {
+    Return,
+    Assign,
+    Pass(String),
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum Relation {

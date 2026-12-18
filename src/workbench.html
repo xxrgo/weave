@@ -585,7 +585,7 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
   var BLOCKED = /^(on|href$|src$|xlink:href$|srcdoc$|action$|formaction$|style$)/i;
   var KINDS = {
     dispatch_pair:['Dp','Shared read'],typed_recipients:['Tr','Two recipients'],repeated_order:['Ro','Repeated ordering'],
-    ordered_projection:['Op','Ordered result'],ordering_policy:['Kp','Key evaluation'],partitions:['Gp','Group construction'],
+    result_branch:['Ou','Output use'],ordered_projection:['Op','Ordered result'],ordering_policy:['Kp','Key evaluation'],partitions:['Gp','Group construction'],
     runtime_surface:['Ts','Runtime support'],serial_callback:['Cb','Callback sequence'],rollback:['Rb','Rollback'],
     recovery:['Er','Error boundary'],receiver_use:['Rc','Receiver lifetime'],mapping:['Mp','Mapping expansion'],selection_pair:['Sl','Selection and invocation'],representation:['Rp','Representation'],consumers:['Us','Producer uses'], ordering:['Or','Ordering'],alternative:['Al','Alternative'],drain:['Dr','Queue'],overlap:['Ov','Overlap'],demand:['Dm','Demand'],scan:['Sc','Repeated search'],selection:['Sl','Selection'],area:['Ar','Investigation area'],
     rebuild:['Rb','Rebuild'],batch:['Bt','Batch'],amplification:['Am','Nested work'],route:['Rt','Route'],bypass:['Bp','Bypass'], opportunity:['Op','Opportunity'], boundary:['Bd','Boundary'], growth: ['Gr', 'Growth'], reuse: ['Ru', 'Reuse'], repeat: ['Rp', 'Repeat'], branch: ['Br', 'Branch'], lookup: ['Lk', 'Lookup'],
@@ -635,10 +635,24 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
         t.total_us-t.part_us!==t.floor_us || Math.max(0,t.floor_us-t.target_us)!==t.outside_needed_us) return null;
     return t;
   }
+  function normOutputs(raw) {
+    const v=obj(raw), action=use=>{
+      const item=obj(use);
+      if (item.kind==='pass') return txt(item.callee,96);
+      if (item.kind==='return') return 'Return directly';
+      if (item.kind==='assign') return 'Assign directly';
+      return '';
+    };
+    return {tested:nat(v.tested),readers:arr(v.readers).slice(0,2).map(raw=>{
+      const r=obj(raw);
+      return {test:nat(r.test_index),yes:action(r.then_use),other:action(r.other_use)};
+    })};
+  }
   function normFinding(f, i) {
     f = obj(f);
     return {
       index: i, id: txt(f.id, 128), recordId: opt(f, 'record_id', 128), kind: txt(f.kind, 64), standing: txt(f.standing, 64),
+      outputs: normOutputs(f.output_use),
       recheck:f.recheck ? {
         id:txt(f.recheck.id,64),snapshot:txt(f.recheck.snapshot,80),state:txt(f.recheck.state,24),
         result:txt(f.recheck.result,16),observation:txt(f.recheck.observation,400),
@@ -873,7 +887,7 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
   function category(e) {
     if (/^changed_/.test(e.role)) return 'change';
     if (/^test$|assertion|_check$|test_call|_example/.test(e.role)) return 'test';
-    if (/guard|condition|loop|guarantee|^when_/.test(e.role)) return 'guard';
+    if (/guard|condition|loop|guarantee|^when_|^unpack_test$/.test(e.role)) return 'guard';
     if (/call|literal|_behavior|target/.test(e.role)) return 'call';
     if (e.text) return 'neutral';
     return 'type';
@@ -888,6 +902,9 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
   }
   function role(e) {
     const roles = {
+      unpack_test:'Unpack and test',then_use:'If true',other_use:'Other path',
+      changed_producer:'Changed producer',changed_reader:'Changed reader',
+      changed_consumer:'Changed consumer',unresolved_consumer:'Check consumer binding',
       receiver_field:'Receiver declaration',recipient:'Recipient method',forwarded_value:'Forwarded value',shared_owner:'Shared owner',
       read_binding:'State read',peer_materialization:'Other collection',peer_output:'Other result',api_call:'API use',
       library_setting:'Type library',array_origin:'Array evidence',returned_value:'Value handoff',
@@ -1430,6 +1447,21 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
         const item=src(i,col,(row+space)*levels[col]++);
         join(col?right:left,item,'inspect','Check the cited expression, its inputs and the controlling conditions.',{directed:false,subtle:true});
       });
+    } else if (f.kind==='result_branch' && ofRole('unpack_test').length) {
+      const source=at('producer_origin',.5,0);
+      const tests=ofRole('unpack_test'), yes=ofRole('then_use'), other=ofRole('other_use');
+      const pair=tests.length===2;
+      tests.forEach((idx,i)=>{
+        const reader=f.outputs.readers.find(r=>r.test===idx);
+        const label='Unpack and test'+(f.outputs.tested?' · '+f.outputs.tested:'');
+        const action=name=>name?{name,mono:!name.includes(' ')}:{};
+        const test=src(idx,pair?i:.5,row+space,{label});
+        join(source,test,'unpack','Verify which values the producer returns on this path.',{subtle:true});
+        if (yes[i]!==undefined) join(test,src(yes[i],pair?i:0,2*(row+space),action(reader?.yes)),'true',
+          'The first statement under the condition uses the cited outputs.');
+        if (other[i]!==undefined) join(test,src(other[i],pair?i:1,(pair?3:2)*(row+space),action(reader?.other)),'other',
+          'Check this use on a different path. A further condition may select it.',{otherArm:pair});
+      });
     } else if (f.kind==='consumers' && byRole('target')!==undefined) {
       const left=at('target',0,0),right=at('alternative_definition',1,0);
       const a=at('producer_call',0,1),b=at('peer_call',1,1);
@@ -1711,7 +1743,13 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
     const mid=n=>n.x+n.w/2, cy=n=>n.y+n.h/2;
     const rail=layout.width/2;
     let p,x,y,marker=true;
-    if (link.spine) {
+    if (link.otherArm) {
+      // The two paths are alternatives. Route around the first use
+      // without drawing a dependency from it to the second use.
+      const side=mid(a)<rail?1:-1, edge=mid(a)+side*a.w/2, lane=(rail+edge)/2;
+      x=mid(b)+side*b.w/4; y=b.y-(b.y-a.y-2*a.h)/4;
+      p=[[edge,cy(a)],[lane,cy(a)],[lane,y],[mid(b),y],[mid(b),b.y]];
+    } else if (link.spine) {
       const top=a.x===b.x ? a : mid(a)===rail?a:b, item=top===a?b:a;
       const end=mid(item)<rail?item.x+item.w:item.x;
       p=[[rail,top.y+top.h],[rail,cy(item)],[end,cy(item)]];
@@ -2066,7 +2104,7 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
       rep().scan?.evidence.length?experimentPanel(rep()):
         rep().scan&&!['lookup','file'].includes(f.kind)?piece('guarantee','aim','Whole operation',rep().scan.check):null,
       piece('risk','guard','Constraint',f.objection),
-      piece('alternative','branch',f.kind==='probe'?'Investigate':'Approach',f.alternative),
+      piece('alternative','branch',f.kind==='probe'?'Investigate':f.kind==='result_branch'?'How the outputs are used':'Approach',f.alternative),
       piece('check','test','Check',f.kind==='shared'&&f.shared?null:f.check),
       f.affected.length?h('h4',{class:'line'},icon('aim',14),'Independent checks'):null,
       f.affected.map(a=>disclose(a.goal,[

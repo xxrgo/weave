@@ -47,6 +47,7 @@ mod prepared;
 mod ranges;
 mod receivers;
 mod representations;
+mod result_branches;
 mod result_parts;
 mod result_use;
 mod setup;
@@ -406,6 +407,8 @@ impl<'s> Walker<'s> {
                     .is_some_and(|names| names.contains("*"))
             });
         let mut syntax = Syntax {
+            result_branches: Vec::new(),
+            result_branch_limit: false,
             receivers: Vec::new(),
             replaced_methods: Default::default(),
             type_imports: self.type_imports,
@@ -492,6 +495,12 @@ impl<'s> Walker<'s> {
     /// Use actual assignment and import nodes as negative evidence.
     fn bindings(&mut self, node: Node, ctx: &Ctx) {
         let field = match node.kind() {
+            "global_statement" | "nonlocal_statement" if self.lang == Lang::Python => {
+                if let Some(i) = ctx.func {
+                    self.inputs.nonlocal.insert(i);
+                }
+                return;
+            }
             "for_statement" | "for_in_clause" if self.lang == Lang::Python => "left",
             "for_in_statement" if self.lang.is_js() => "left",
             "catch_clause" if self.lang.is_js() => "parameter",
