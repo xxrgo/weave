@@ -1,0 +1,2822 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'none'; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Weave · Workbench</title>
+<style>
+/* The workbench is an offline document. System fonts, inline icons and no persistence. */
+:root {
+  color-scheme:dark;
+  --bg:#161718; --bar:#191a1b; --panel:#1c1d1f; --canvas:#131415; --node:#202224;
+  --raised:#242628; --hover:#2a2c2e; --line:#36383a; --rule:#2c2e30; --rim:#4a4e51;
+  --fg:#efefed; --fg2:#cbccca; --muted:#a1a4a6; --faint:#898e92;
+  --pick:#f1f1ec; --pick-fg:#171a1c; --pick-meta:#494f53; --selected:#303537;
+  --accent:#80dbbc; --call:#94bdf2; --guard:#efba75; --test:#c2abe6; --changed:#ff9e83;
+  --wire:#8b9094; --highlight:#e6e7e5; --shadow:#0007;
+  --sans:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  --mono:"Cascadia Mono","SFMono-Regular",Consolas,monospace;
+  --left:clamp(228px,18.8vw,304px); --right:clamp(316px,24vw,408px);
+  --pad:16px; --strip:39px; font:13px/1.45 var(--sans); font-variant-numeric:tabular-nums;
+}
+:root.light {
+  color-scheme:light;
+  --bg:#efefed; --bar:#f8f8f6; --panel:#fafaf9; --canvas:#f0f1f0; --node:#fff;
+  --raised:#fff; --hover:#e8e9e7; --line:#d0d2d1; --rule:#dedfdf; --rim:#b5baba;
+  --fg:#171a1b; --fg2:#363a3b; --muted:#585d60; --faint:#636b71;
+  --pick:#22292a; --pick-fg:#fff; --pick-meta:#d1d9d9; --selected:#e1e7e6;
+  --accent:#087353; --call:#1b5d9b; --guard:#955019; --test:#75489b; --changed:#b2371a;
+  --wire:#737b80; --highlight:#303639; --shadow:#15212521;
+}
+* { box-sizing:border-box; scrollbar-width:thin; scrollbar-color:var(--rim) transparent }
+html,body { height:100%; margin:0; color:var(--fg); background:var(--bg) }
+body { display:flex; flex-direction:column; overflow:hidden }
+h1,h2,h3,h4,p,figure,dl,dd,ul { margin:0 }
+h1,h2,h3,h4,strong,b { font-size:inherit; font-weight:600 }
+ul { list-style:none; padding:0 }
+button,input { font:inherit; color:inherit; margin:0; padding:0; border:0; background:transparent; min-width:0 }
+button,summary { cursor:pointer; touch-action:manipulation }
+button { text-align:left; border-radius:2px }
+button:disabled { opacity:.38; cursor:default }
+button:not(:disabled):hover { color:var(--fg); background:var(--hover) }
+button:focus-visible,summary:focus-visible,input:focus-visible,[tabindex]:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+button svg { pointer-events:none }
+svg.ico { flex:none; vertical-align:middle }
+summary { list-style:none; display:flex; align-items:center; gap:6px; user-select:none }
+summary::-webkit-details-marker { display:none }
+summary:hover { color:var(--fg) }
+details[open] > summary > .chevron { transform:rotate(90deg) }
+::selection { background:#527876; color:#fff }
+[hidden] { display:none !important }
+kbd,code,.mono { font-family:var(--mono); font-size:12px }
+kbd { display:inline-flex; align-items:center; justify-content:center; font:11px var(--sans); color:var(--muted);
+  padding:0 5px; height:19px; min-width:19px; border:1px solid var(--rim); border-radius:3px; white-space:nowrap }
+.spacer { flex:1 }
+.ell { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0 }
+.muted { color:var(--muted) }
+.small { color:var(--muted); font-size:12px }
+.line { display:flex; align-items:center; gap:7px; min-width:0 }
+.icon { display:inline-grid; place-items:center; width:28px; height:27px; color:var(--muted); flex:none }
+.action { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:0 8px; font-size:12px; height:27px; white-space:nowrap; color:var(--muted) }
+.action[aria-pressed=true],.icon[aria-pressed=true] { background:var(--selected); color:var(--fg) }
+.sep { height:15px; border-left:1px solid var(--line); margin:0 5px; flex:none }
+.vr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+.scroll { overflow:auto; overscroll-behavior:contain; min-height:0; min-width:0 }
+.accent { color:var(--accent) }
+.guard { color:var(--guard) }
+.changed,.unresolved { color:var(--changed) }
+[data-color=type] { --tone:var(--accent) }
+[data-color=call] { --tone:var(--call) }
+[data-color=guard] { --tone:var(--guard) }
+[data-color=test] { --tone:var(--test) }
+[data-color=change] { --tone:var(--changed) }
+[data-color=neutral] { --tone:var(--fg2) }
+.tone { color:var(--tone) }
+
+/* Shell and panes */
+#top { background:var(--bar); border-bottom:1px solid var(--line); display:grid; grid-template-columns:1fr clamp(220px,26vw,440px) 1fr;
+  align-items:center; gap:16px; padding:0 13px 0 16px; height:45px; flex:none }
+.brand { display:inline-flex; align-items:center; gap:8px; flex:none; letter-spacing:-.4px; font-size:15px; font-weight:650 }
+.brand svg { width:25px; height:22px; color:var(--accent) }
+.scope { min-width:0; gap:12px }
+.scope .slash { color:var(--rim); font-size:16px }
+.scope .name { color:var(--fg2); font-size:12px }
+.scope .mono { color:var(--faint); font-size:11px }
+.jump { display:flex; align-items:center; padding:0 7px 0 10px; gap:8px; height:28px; border:1px solid var(--line);
+  background:var(--canvas); color:var(--muted); font-size:12px; width:100% }
+.jump kbd { font-size:11px; border:0; padding:0 2px; color:var(--faint) }
+.utilities { justify-content:flex-end; gap:3px }
+#versions { flex:none }
+.versions { min-height:37px; padding:0 12px; border-bottom:1px solid var(--line); background:var(--panel); gap:22px }
+.tabs { display:flex; gap:1px; flex:none; align-self:stretch }
+.tab,.viewtab { display:inline-flex; align-items:center; gap:7px; color:var(--muted); height:100%; border-radius:0;
+  border-bottom:2px solid transparent; padding:1px 11px 0; white-space:nowrap; font-weight:500; font-size:12px }
+.tab[aria-selected=true],.viewtab[aria-pressed=true] { color:var(--fg); border-bottom-color:var(--accent) }
+.tab small { font:11px var(--mono); color:var(--muted) }
+.compare { display:flex; align-items:center; gap:14px; font-size:12px; color:var(--muted); flex:1; min-width:0 }
+.compare button { max-width:100%; color:var(--fg2); padding:3px 4px }
+.notice { background:var(--bar); color:var(--guard); padding:5px 16px; border-bottom:1px solid var(--line); font-size:12px }
+#app { position:relative; display:flex; min-width:0; min-height:0; flex:1 }
+.pane,.focus { display:flex; min-height:0; min-width:0; flex-direction:column }
+.pane { background:var(--panel); flex:none; overflow:hidden }
+#explorer { width:var(--left); border-right:1px solid var(--line) }
+#inspector { width:var(--right); border-left:1px solid var(--line); overflow-wrap:anywhere }
+.focus { flex:1; background:var(--canvas) }
+.strip { display:flex; align-items:center; gap:2px; min-width:0; height:var(--strip); padding:0 10px 0 var(--pad);
+  flex:none; border-bottom:1px solid var(--line); color:var(--fg2); background:var(--panel) }
+.strip h2 { font-size:12px; margin-right:auto; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.toolbar { padding:0 9px; background:var(--bar) }
+.toolbar .viewtab svg { color:var(--muted) }
+.viewtab[aria-pressed=true] svg { color:var(--fg) }
+.zoom-value { font:11px var(--mono); color:var(--fg2); text-align:center; width:45px; height:27px }
+#status { display:flex; align-items:center; padding:0 10px; border-top:1px solid var(--line); background:var(--bar);
+  color:var(--muted); font-size:11.5px; min-height:27px; flex:none; white-space:nowrap }
+#status button { height:25px; font-size:inherit; padding:0 6px }
+#status .line { gap:8px }
+.status-text { margin-right:10px }
+#scrim { display:none }
+#app.hide-left #explorer,#app.hide-right #inspector { display:none }
+
+/* File tree */
+.tree { padding-bottom:16px; flex:1 }
+.group-title { font-size:12px; font-weight:600; padding:0 var(--pad) 0 10px; height:34px; color:var(--fg2) }
+.group-title:hover,.file-title:hover { background:var(--hover) }
+.count { font:11px var(--mono); color:var(--faint); margin-left:auto; padding-left:6px; flex:none }
+.tree > details { padding:3px 0 6px; border-bottom:1px solid var(--rule) }
+.tree > details:last-child { border-bottom:0 }
+.tree button { width:100%; display:flex; align-items:center; gap:7px; color:var(--fg2); border-radius:0 }
+.tree button[aria-current=true],.tree button[aria-pressed=true],.tree button[aria-pressed=true]:hover {
+  background:var(--selected); color:var(--fg); box-shadow:inset 2px 0 var(--tone,var(--accent)) }
+.finding { align-items:flex-start !important; padding:7px var(--pad) 8px 28px; --tone:var(--accent) }
+.finding > svg { margin-top:2px }
+.finding b { display:block; font-weight:500; line-height:1.35; overflow-wrap:anywhere }
+.finding small { display:block; margin-top:3px; font-size:11.5px; color:var(--muted) }
+.finding small.changed { color:var(--changed) }
+.finding span { min-width:0 }
+.file-title { padding:0 var(--pad) 0 22px; font-size:12.5px; height:29px; gap:6px; color:var(--fg2) }
+.file-title .ico:not(.chevron) { color:var(--faint) }
+.tree .chevron { color:var(--muted) }
+.tree .leaf { position:relative; padding:4px 15px 4px 43px; font:12px/19px var(--mono); gap:7px; height:28px }
+.leaf::before { content:""; position:absolute; top:0; left:28px; bottom:0; width:1px; background:var(--line) }
+.leaf .count { font:11px var(--mono); color:var(--muted) }
+.tree-note { margin:8px 16px; color:var(--muted); font-size:12px; overflow-wrap:anywhere }
+/* Graph and its keyboard-equivalent outline */
+#surface { display:flex; flex-direction:column; min-height:0; flex:1; min-width:0; position:relative }
+.diagram { position:relative; flex:1; touch-action:none; min-height:0; min-width:0; user-select:none;
+  overflow:hidden; cursor:grab; background:var(--canvas) }
+.diagram.dragging { cursor:grabbing }
+.plane { transform-origin:0 0; position:absolute; left:0; top:0 }
+.wires { position:absolute; inset:0; overflow:visible; fill:none; stroke-width:1.25; stroke-linejoin:round; stroke-linecap:round }
+.wire { stroke:var(--wire) }
+.wire.hot { stroke:var(--highlight); stroke-width:1.6 }
+.wire.subtle { stroke-dasharray:4 4 }
+.wire.text { stroke-dasharray:1 4 }
+.edge { position:absolute; padding:0 5px; background:var(--canvas); transform:translate(-50%,-50%); color:var(--muted);
+  text-align:center; font-size:11.5px; line-height:20px; white-space:nowrap; z-index:1 }
+.edge:hover,.edge.hot { color:var(--fg) }
+.edge:hover { text-decoration:underline; text-underline-offset:3px }
+.node { position:absolute; border:1px solid var(--rim); border-radius:3px; background:var(--node); color:var(--fg);
+  display:flex; flex-direction:column; align-items:stretch; justify-content:center; gap:4px; padding:9px 13px; line-height:1.35 }
+.node:hover { border-color:var(--muted) }
+.node .type { font-size:11.5px; gap:6px; color:var(--tone) }
+.node .type .ref { font:11px var(--mono); color:var(--muted); margin-left:auto }
+.node .symbol { font:600 14px/1.3 var(--mono); overflow-wrap:anywhere; letter-spacing:-.16px; text-wrap:balance }
+.node .phrase { font-weight:500; font-size:13px; line-height:1.3; overflow-wrap:anywhere }
+.node .sub { color:var(--muted); font:11.5px/1.25 var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.node .lines { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:1; overflow:hidden; flex:none }
+.node.multiline .lines { -webkit-line-clamp:2 }
+.node.multiline { padding-top:6px; padding-bottom:6px; gap:2px }
+.node .sub,.node .type { flex:none }
+.node[aria-pressed=true],.node[aria-pressed=true]:hover { background:var(--pick); border-color:var(--pick);
+  color:var(--pick-fg); box-shadow:0 0 0 2px var(--canvas),0 0 0 3px var(--tone) }
+.node[aria-pressed=true] :is(.type,.sub,.ref) { color:var(--pick-meta) }
+.node[data-revision] { border-style:dashed }
+.node[data-text] { border-style:dotted }
+.node[data-change] { border-color:var(--changed) }
+.node:focus-visible { outline-offset:5px }
+.dim { opacity:.27 }
+.dim:hover,.dim:focus-visible { opacity:1 }
+.cluster { position:absolute; padding-top:0; border-top:1px solid var(--rim); font-size:11.5px; color:var(--muted); pointer-events:none }
+.cluster span { position:absolute; top:0; transform:translateY(-55%); left:0; background:var(--canvas); padding-right:10px }
+.graph-caption { display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:15px 19px 0; color:var(--muted);
+  font-size:12px; min-width:0; flex:none }
+.graph-caption b { color:var(--fg); font-size:13px; margin-right:5px }
+.graph-caption .line { gap:6px }
+.graph-caption .line > :first-child { flex:none }
+.graph-caption .line svg { color:var(--faint) }
+.entry-path { padding:7px 13px 4px; display:flex; gap:3px; flex-wrap:wrap; align-items:center; color:var(--muted); font-size:12px }
+.entry-path > .ico { color:var(--faint) }
+.entry-path button { padding:4px 6px; min-width:0; color:var(--fg2); max-width:100% }
+.entry-path button[aria-pressed=true] { background:var(--selected); color:var(--fg); box-shadow:inset 0 -1px var(--tone) }
+.timing .info { margin:10px 0 }
+.timing .info dd { text-align:right; font:12px var(--mono) }
+.timing p { margin-top:8px }
+.timing-track { position:relative; height:7px; background:var(--call); margin:14px 0 }
+.timing-floor { height:100%; background:var(--rim) }
+.timing-target { position:absolute; top:-4px; height:15px; border-left:2px solid var(--guard) }
+.legend { display:flex; align-items:center; flex-wrap:wrap; justify-content:center; padding:10px 14px 16px; gap:8px 17px; font-size:11.5px; color:var(--muted) }
+.legend .line { gap:6px }
+.legend i { color:var(--wire); width:22px; border-top:1px solid }
+.legend .subtle { border-top-style:dashed }
+.legend .text { border-top-style:dotted }
+.outline { padding:8px 17px 26px }
+.outline h3 { font-size:12px; color:var(--muted); margin:12px 0 6px; font-weight:500 }
+.outline table { border-collapse:collapse; width:100%; table-layout:fixed; color:var(--fg2); text-align:left; font-size:12px }
+.outline :is(th,td) { border-bottom:1px solid var(--line); padding:8px; overflow-wrap:anywhere; vertical-align:top }
+.outline th { font-weight:500; color:var(--muted) }
+.outline td:first-child { padding:0 }
+.outline td button { padding:8px; width:100%; color:var(--fg); overflow-wrap:anywhere }
+.outline tr:has([aria-pressed=true]),.outline tr:has([aria-pressed=true]) button { background:var(--selected) }
+.outline tbody tr { cursor:pointer }
+.outline tbody tr:hover { background:var(--hover) }
+.outline th:first-child { width:32% }
+.outline th:nth-child(2) { width:29% }
+.outline th:last-child { width:18% }
+.outline .line { padding:5px 3px; font-size:12px; gap:8px }
+.quiet { margin:auto; max-width:475px; align-self:flex-start; padding:28px 24px; overflow-wrap:anywhere }
+.quiet h1 { font-size:18px; margin:0 0 8px }
+.quiet h2 { margin:20px 0 5px }
+.quiet p { margin-bottom:8px; color:var(--fg2) }
+.experiment { margin:16px 0; line-height:1.5; overflow-wrap:anywhere }
+.experiment h3 { gap:6px; color:var(--fg) }
+.experiment li { padding:4px 0; border-top:1px solid var(--rule); font-size:12px }
+.experiment li span { display:block; color:var(--muted) }
+.experiment li:focus { background:var(--selected) }
+/* Inspector */
+#reading { flex:1; padding-bottom:20px; line-height:1.5; font-size:13px; color:var(--fg2) }
+#reading > section,#reading > details { border-bottom:1px solid var(--line); padding:14px var(--pad) 15px }
+#reading > :last-child { border-bottom:0 }
+#reading h3 { font-size:13px; color:var(--fg) }
+#reading h4 { font-size:12px; color:var(--fg) }
+#reading .origin { padding-top:13px; padding-bottom:11px }
+#reading .origin h3 { font:600 15px/1.35 var(--mono); letter-spacing:-.2px; margin-top:6px }
+.origin .at { font-size:12px; margin:3px 0; gap:5px }
+.origin .at .mono { flex:0 1 auto; overflow-wrap:anywhere; min-width:0 }
+.origin .icon { width:24px; height:24px }
+.origin .branch { margin:6px 0; color:var(--guard); font:12px var(--mono) }
+.origin .type { font-size:12px; gap:6px; color:var(--tone) }
+.origin .at button { margin:0; flex:none }
+.origin .at .icon + .icon { margin-left:-4px }
+.origin .at .mono { user-select:all }
+.info { display:grid; grid-template-columns:auto minmax(0,1fr); gap:5px 12px; font-size:12px; overflow-wrap:anywhere }
+.info dt { color:var(--muted) }
+.info dd { min-width:0 }
+.info .mono { font-size:11.5px; user-select:all }
+.origin .small { margin-top:5px }
+.nearby { display:flex; flex-direction:column; align-items:stretch; margin:10px -5px 0 }
+.nearby button { display:flex; align-items:center; gap:6px; color:var(--fg2); font-size:12px; padding:5px }
+.nearby button .mono { color:var(--muted); margin-left:auto; text-align:right; font-size:11.5px }
+.nearby button svg { color:var(--tone) }
+.prose { overflow-wrap:anywhere; white-space:pre-wrap; line-height:1.55 }
+.report h3 small { font-size:12px; font-weight:400; color:var(--muted) }
+.report h3 small::before { content:" · " }
+.report .prose:first-child { margin-top:0 }
+.to-check { padding:0 7px; margin-right:5px; gap:4px }
+.report p,.narrative p { margin-top:6px }
+.report h4 { margin:15px 0 0; gap:6px; color:var(--fg) }
+.report h4:first-child { margin-top:0 }
+.report h4 svg { color:var(--muted) }
+#reading .risk svg { color:var(--guard) }
+#reading .check svg { color:var(--accent) }
+.check button,.prose button { color:var(--fg); border-radius:0; display:inline; font-family:var(--mono);
+  font-size:.96em; text-decoration:underline; text-decoration-color:var(--rim); text-underline-offset:3px;
+  overflow-wrap:anywhere; vertical-align:baseline; text-align:left; white-space:normal; min-height:0; padding:0 }
+.prose button:hover { text-decoration-color:var(--accent) }
+.facet { margin-top:14px; font-size:12.5px }
+.active-facet .facet { margin-top:0 }
+.active-facet .facet h4 { font-size:13px }
+.active-facet .facet p { line-height:1.55 }
+.facet h4 { margin-bottom:5px }
+.signal { font:11.5px var(--mono); font-weight:400; margin-left:auto; color:var(--muted) }
+.signal.changed,.signal.unresolved { color:var(--changed) }
+.facet p { margin-top:4px }
+.facet small { color:var(--muted); font-size:12px; margin-right:6px }
+.knowledge details, .report details, .related details { margin-top:12px; font-size:12px; color:var(--muted) }
+.knowledge .info,.related .info { margin-top:10px }
+.relation-list li { padding:8px 0; border-bottom:1px solid var(--rule) }
+.relation-list b { color:var(--fg) }
+.relation-list button { margin-top:4px; display:block; text-decoration:underline; color:var(--fg2); text-underline-offset:3px; overflow-wrap:anywhere }
+.related > button { display:flex; align-items:flex-start; gap:7px; width:100%; font-size:12.5px; padding:7px 5px; margin-top:5px }
+.related > button .ico { margin-top:3px }
+.related > button[aria-pressed=true] { background:var(--selected); color:var(--fg) }
+.related .sub { margin:6px 0; font-size:12px }
+.related p,.related h4 { margin:7px 0 }
+.related .goal-check { border-left:2px solid var(--line); border-radius:0; padding:6px 8px; margin:7px 0;
+  font:12px/1.45 var(--mono); display:block; overflow-wrap:anywhere }
+.related .goal-check[aria-pressed=true] { border-color:var(--accent) }
+.related .goal-check small { display:block; color:var(--muted); font:12px/1.4 var(--sans) }
+.related .goal-check .changed { color:var(--changed) }
+.edge-info h3 + p { margin-top:5px }
+.reveal { margin-left:auto; color:var(--muted); font-size:12px; text-decoration:underline; text-underline-offset:3px }
+#reading .status-note { margin:12px var(--pad); color:var(--muted); font-size:12px }
+
+/* Jump, report details and shortcuts */
+dialog { margin:clamp(40px,13vh,125px) auto 0; background:var(--panel); color:var(--fg); border:1px solid var(--rim);
+  border-radius:4px; box-shadow:0 14px 60px var(--shadow); width:min(540px,94vw); max-width:none; padding:0; max-height:78vh; overflow:auto }
+dialog::backdrop { background:#090b0c75 }
+dialog .strip { position:sticky; top:0; z-index:1; height:45px }
+dialog .content { padding:14px var(--pad) 20px; overflow-wrap:anywhere }
+dialog p { margin:8px 0 }
+dialog h3 { margin-top:12px }
+dialog .content .info { margin:12px 0 0; gap:9px 16px }
+dialog button.result { display:flex; align-items:center; padding:8px 14px; width:100%; gap:9px; color:var(--fg2) }
+.result .mono { flex-shrink:2; min-width:55px; margin-left:auto; font-size:11.5px; color:var(--muted) }
+.result .label { flex-shrink:1 }
+.result[aria-selected=true] { background:var(--selected); color:var(--fg) }
+#jumpinput { font-size:14px; height:100%; flex:1; padding-left:7px; outline:0 }
+.results { max-height:min(58vh,445px); padding:4px 0 }
+.results p { margin:14px 18px }
+.shortcut { display:flex; align-items:center; gap:4px; min-height:32px; border-bottom:1px solid var(--rule) }
+.shortcut span { margin-right:auto }
+.copy-status { color:var(--accent); font-size:11px }
+#expand { display:none }
+@media(max-width:1180px) {
+  :root { --pad:13px; --left:215px; --right:300px }
+  .scope .mono { display:none }
+  .tree .leaf { padding-left:34px; padding-right:11px }
+  .leaf::before { left:24px }
+  .file-title { padding-left:18px }
+  .secondary { display:none }
+}
+@media(max-width:1030px) {
+  #explorer { position:absolute; inset:0 auto 0 0; width:min(320px,85vw); z-index:5; box-shadow:6px 3px 22px var(--shadow) }
+  #app:not(.hide-left) #scrim { display:block; position:absolute; inset:0; z-index:4; width:100%; background:#07090a78; border-radius:0 }
+  .scope { gap:8px }
+  #top { grid-template-columns:1fr clamp(200px,29vw,310px) 1fr; padding:0 10px; gap:10px }
+  .utilities { gap:2px }
+  .compare .extra { display:none }
+  .graph-caption { padding:10px 12px 0 }
+  .outline { padding:5px 8px 15px }
+}
+@media(max-width:800px) {
+  #top { display:flex; justify-content:space-between; gap:5px; height:42px }
+  .jump { margin-left:auto; width:32px; height:32px; padding:6px; justify-content:center; border:0; background:transparent }
+  .jump span,.jump kbd,#status .wide,.utilities .sep,.scope .slash { display:none }
+  .scope { gap:13px }
+  .scope .name { font-size:11.5px; gap:5px }
+  .brand { font-size:14px; gap:6px }
+  .brand svg { width:21px }
+  .utilities .icon { width:31px; height:32px }
+  .viewtab { padding:0 8px; font-size:12px; gap:4px }
+  .toolbar { padding:0 6px; gap:1px }
+  .toolbar .sep { margin:0 3px }
+  .toolbar .action { padding:0 6px }
+  .versions { padding:0 8px; gap:8px }
+  .tab { height:34px; padding:0 7px; font-size:12px; gap:4px }
+  .tab svg { display:none }
+  .graph-caption { font-size:11.5px }
+  .legend { font-size:11px; padding:6px 10px 9px; gap:6px 12px }
+}
+@media(max-width:720px) {
+  :root { --pad:15px; --strip:38px }
+  #app { flex-direction:column }
+  #inspector { width:100%; height:clamp(248px,40%,460px); border-left:0; border-top:1px solid var(--rim) }
+  #app.expanded #inspector { flex:1; height:auto }
+  #app.expanded .focus { display:none }
+  #expand { display:grid }
+  #inspector .strip { height:34px; padding-right:6px }
+  #inspector .icon { width:34px; height:32px }
+  #reading { font-size:13.5px }
+  #reading .origin { padding:9px var(--pad) 7px; display:grid; grid-template-columns:1fr auto; align-items:baseline; gap:0 8px }
+  #reading .origin h3 { grid-area:1 / 1; font-size:14px; margin:0 }
+  #reading .origin .type { grid-area:1 / 2; justify-content:end }
+  #reading .origin .type .small,#reading .origin .type .spacer { display:none }
+  #reading .origin .at { grid-column:1 / -1; margin:0 }
+  #reading .origin .at .icon { width:32px; height:29px }
+  #reading .origin .at .mono { font-size:12.5px }
+  #reading .origin .nearby,#reading .origin .branch,#reading .origin .small { grid-column:1 / -1 }
+  #app:not(.expanded) .origin .nearby { display:none }
+  .to-check { height:32px; margin-right:1px }
+  .to-check svg { display:none }
+  #reading .report { padding-top:10px }
+  .report p { margin-top:4px }
+  .report h4 { margin-top:9px }
+  #reading .prose { line-height:1.42 }
+  #status { font-size:11px; padding:0 5px; min-height:25px }
+  #status .shortcut-btn,#status .secondary,#status .sep { display:none }
+  #status .status-text { margin:0 4px 0 0 }
+  .tree .leaf,.file-title,.group-title { height:36px }
+  .tree .leaf { font-size:13px }
+  .scope .name svg { display:none }
+  .compare { font-size:11px; justify-content:flex-end }
+  .compare button { padding:0 2px }
+  .tab small { display:none }
+  .outline th:nth-child(2) { width:35% }
+  .outline th:first-child { width:36% }
+  .outline th:last-child,.outline td:last-child { display:none }
+  .outline table,.outline .mono { font-size:11.5px }
+  .graph-caption { padding:8px 12px 0 }
+  .graph-caption b { font-size:12px }
+  .legend { display:none }
+  .diagram .node .symbol { font-size:13px }
+  .toolbar .icon,.toolbar .action { height:34px }
+  .toolbar .trace-name { display:none }
+  .toolbar .action { gap:4px }
+  .zoom-value { width:35px }
+  .versions { min-height:32px }
+  .tab { height:32px }
+  .quiet { padding:18px 16px }
+  .origin .nearby { margin-top:5px }
+  .edge { font-size:12px }
+  #jumpinput { font-size:16px }
+}
+@media(max-width:460px) {
+  .scope { gap:9px }
+  #top { padding:0 6px 0 10px }
+  .viewtab { padding:0 7px }
+  .tab { padding:0 5px }
+  .versions { gap:6px }
+  .versions .long { display:none }
+  .graph-caption .secondary,.toolbar .sep { display:none }
+  .toolbar .viewtab svg { display:none }
+  .toolbar .icon { width:27px }
+  .toolbar .action { padding:0 5px }
+  .utilities { gap:0 }
+  .toolbar .fit svg { display:none }
+}
+@media(max-width:380px) {
+  .scope .name,.toolbar .fit span { display:none }
+  .toolbar .fit svg { display:block }
+  .versions { padding:0 4px }
+  .tab { font-size:11px }
+  #status .narrow-hide { display:none }
+}
+@media(max-width:720px) and (max-height:540px) {
+  #app:not(.expanded) #inspector { height:30% }
+  #status { display:none }
+}
+@media(forced-colors:active) {
+  .node[aria-pressed=true],button[aria-pressed=true] { outline:2px solid Highlight }
+  .wire { stroke:CanvasText }
+}
+.short { display:none }
+@media(max-width:460px) { .short { display:inline } }
+.node .type i { width:7px; height:7px; background:currentColor; display:inline-block; border-radius:1px; flex:none }
+.node[data-color=test] .type i { border-radius:50% }
+.node[data-color=guard] .type i { transform:rotate(45deg); width:6px; height:6px }
+.node[data-color=call] .type i { background:transparent; border:1.5px solid currentColor }
+.edge.dot-link { background:transparent; width:18px; height:24px; padding:0 }
+.edge.dot-link::after { content:""; display:block; width:5px; height:5px; margin:auto; border-radius:50%; background:var(--wire) }
+.edge.dot-link:hover::after { background:var(--fg) }
+.edge.tight { font-size:10.5px; padding:0 1px }
+.compact .node { padding:5px 8px; gap:2px }
+.compact .node .type,.compact .node .sub { font-size:11.5px }
+.compact .node .type { gap:5px }
+.compact .node .symbol { font-size:13px }
+.compact .node .phrase { font-size:12.5px }
+.compact .node.multiline .lines { -webkit-line-clamp:2 }
+.compact .node .ref { display:none }
+.compact .node .sub { flex:none }
+.compact .node.short-row { flex-direction:row; align-items:center; justify-content:flex-start; gap:8px; padding:0 9px }
+.short-row .lines { text-align:left; flex:1; white-space:nowrap; text-overflow:ellipsis; display:block }
+.short-row .type span { display:none }
+.short-row .sub { margin-left:auto; white-space:nowrap }
+.compact .node[data-change] .type span:first-of-type::after { content:" · " attr(data-state) }
+.compact .node .type span:first-of-type { font-size:11px }
+/* The project view uses the same offline document as individual investigations. */
+.pm { overflow:hidden }
+.pm-head,.pm-foot,.pm-bar { display:flex; align-items:center; gap:12px; flex:none }
+.pm-head { background:var(--bar); padding:0 16px; height:49px; border-bottom:1px solid var(--line) }
+.pm-head h1 { display:flex; gap:8px; align-items:center; font-size:14px }
+.pm-foot { font-size:12px; height:29px; padding:0 15px; border-top:1px solid var(--line); color:var(--muted); background:var(--bar) }
+.pm-main { display:grid; grid-template-columns:clamp(224px,19%,315px) minmax(0,1fr) clamp(285px,23%,400px); grid-template-rows:minmax(0,1fr); flex:1; min-height:0 }
+.pm-main>*,.pm-stage,.pm-row>*,.pm-area>* { min-width:0 }
+.pm-main h2,.pm-main h3 { color:var(--fg); font-weight:600 }
+.pm-main h2 { font-size:21px; line-height:1.22; letter-spacing:-.4px; overflow-wrap:anywhere }
+.pm-main h3 { font-size:13px }
+.pm-nav,.pm-side { min-height:0; background:var(--panel); display:flex; flex-direction:column; border-right:1px solid var(--line) }
+.pm-side { border:0; border-left:1px solid var(--line); display:block; overflow-wrap:anywhere }
+.pm-nav-head { padding:16px 14px 0 }
+.pm-search { display:flex; gap:8px; align-items:center; border-radius:5px; border:1px solid var(--line); background:var(--canvas); color:var(--muted); padding:0 9px; margin:13px 0 11px }
+.pm-search input { height:31px; color:var(--fg); width:100% }
+.pm-search:focus-within { border-color:var(--accent) }
+.pm-search input:focus-visible { outline:none }
+.pm-areas { flex:1; padding:4px 7px 12px }
+.pm-area { padding:8px 9px; width:100%; display:grid; grid-template-columns:11px 1fr auto; gap:8px; align-items:center; border-radius:4px }
+.pm-area[aria-pressed=true] { color:var(--accent); background:var(--selected) }
+.pm-area .name { font-weight:500 }
+.pm-dot { height:7px; width:7px; border-radius:2px; border:1px solid var(--muted); flex:none }
+.pm-dot.reported { border-color:var(--accent); background:var(--accent) }
+.pm-dot.stale { border-color:var(--guard); background:var(--guard) }
+.pm-tabs { display:flex; align-items:stretch; gap:20px; white-space:nowrap; overflow-x:auto; border-bottom:1px solid var(--line); flex:none }
+.pm-tabs button { color:var(--muted); font-size:12.5px; padding:11px 0; border-bottom:2px solid transparent; flex:none; border-radius:0 }
+.pm-tabs button[aria-pressed=true] { color:var(--fg); border-color:var(--accent) }
+.pm-tabs button:hover:not(:disabled) { background:transparent; color:var(--fg) }
+.pm-tabs .pm-total { font-size:11px; margin-left:5px; color:var(--faint) }
+.pm-stage { background:var(--canvas); padding:22px 23px; display:block; overflow-wrap:anywhere }
+.pm-stage .description { color:var(--fg2); max-width:80ch; margin-top:8px; line-height:1.55 }
+.pm-note { color:var(--muted); padding:13px 0; font-size:12.5px }
+.pm-note strong { color:var(--fg) }
+.pm-eyebrow { font-size:11px; font-weight:600; letter-spacing:.075em; text-transform:uppercase; color:var(--muted) }
+.pm-diagram { margin:19px 0 15px; border-radius:6px; border:1px solid var(--rule); padding:19px 13px 13px; background-color:var(--bg); background-image:radial-gradient(var(--rule) .7px,transparent .9px); background-size:14px 14px }
+.pm-net { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.18fr) minmax(0,1fr); column-gap:8%; align-items:center; position:relative; padding-top:21px; min-height:155px }
+.pm-lines { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:0 }
+.pm-stack { display:grid; gap:6px; min-width:0; z-index:1 }
+.pm-stack .pm-eyebrow { position:absolute; top:-3px; font-size:10px; color:var(--muted) }
+.pm-peer { border:1px solid var(--rim); border-radius:4px; display:flex; align-items:center; background:var(--node); gap:7px; padding:7px 9px; min-width:0; width:100%; color:var(--fg2) }
+.pm-peer .mono { margin-left:auto; font-size:11px; color:var(--muted) }
+.pm-peer.restricted { border-color:var(--guard) }
+.pm-peer.declared { border-style:dashed; border-color:var(--test) }
+.pm-peer:disabled { opacity:.8 }
+.pm-center { z-index:1; padding:13px 12px; background:var(--selected); border:1px solid var(--accent); border-radius:6px; min-width:0; display:grid; gap:4px; box-shadow:0 3px 10px var(--shadow) }
+.pm-center b { font-size:15px; line-height:1.35 }
+.pm-center .pm-eyebrow { font-size:10px; color:var(--accent) }
+.pm-center .small { font-size:11.5px }
+.pm-legend { font-size:11.5px; margin-top:15px; display:flex; gap:8px; color:var(--muted); align-items:center; flex-wrap:wrap }
+.pm-side section { padding:17px 16px; border-bottom:1px solid var(--line); display:grid; gap:10px }
+.pm-side p,.pm-content p { color:var(--fg2); font-size:12.5px; line-height:1.55 }
+.pm-side p.small,.pm-content p.small { color:var(--muted); font-size:12px }
+.pm-code { background:var(--canvas); padding:9px; border:1px solid var(--rule); border-radius:4px; user-select:all; display:block; color:var(--accent); overflow-wrap:anywhere; white-space:pre-wrap }
+.pm-side details,.pm-content details { margin:0 }
+.pm-side summary,.pm-content summary { color:var(--fg); padding:6px 0; font-weight:500; min-height:30px; align-items:center }
+.pm-side details>p,.pm-content details>p { padding:5px 0 }
+.pm-meter { display:flex; gap:3px; height:6px; border-radius:2px; overflow:hidden; background:var(--rim) }
+.pm-meter i { background:var(--accent) }
+.pm-meter .old { background:var(--guard) }
+.pm-row { display:flex; align-items:center; gap:10px; width:100%; padding:11px 2px; border-bottom:1px solid var(--rule) }
+.pm-row .tail { color:var(--muted); margin-left:auto; font-size:12px; flex:none }
+.pm-row .changed,.pm .changed { color:var(--changed) }
+.pm-row .guard { color:var(--guard) }
+.pm-content details { border-bottom:1px solid var(--rule); padding:5px 0 6px }
+.pm-content details>.pm-code { margin:7px 0 }
+.pm-content summary .pm-row { border:0; padding:3px 0 }
+.pm-content .pm-chip,.pm-side .pm-chip { color:var(--test); font-size:12px }
+.pm-compact { display:none }
+@media(max-width:1100px) {
+  .pm-main { grid-template-columns:220px minmax(0,1fr); overflow:auto; grid-template-rows:auto auto; align-items:start }
+  .pm-nav { position:sticky; top:0; max-height:100%; grid-row:1/3; align-self:stretch; height:calc(100dvh - 78px) }
+  .pm-stage,.pm-side { overflow:visible; grid-column:2; border:0 }
+  .pm-side { margin:0 18px 22px; border:1px solid var(--line); border-radius:5px }
+}
+@media(max-width:760px) {
+  .pm-main { display:block; overflow:auto }
+  .pm-compact { display:inline-flex }
+  .pm-head { padding:0 11px; gap:8px; height:45px }
+  .pm-head h1 { font-size:13px }
+  .pm-wide { display:none!important }
+  .pm-nav { position:static; display:none; height:auto; max-height:55dvh; border-right:0; border-bottom:1px solid var(--rim) }
+  .pm-nav[data-open=true] { display:flex }
+  .pm-stage { padding:16px 14px }
+  .pm-side { margin:0 14px 16px }
+  .pm-foot { height:25px; font-size:11px; padding:0 10px }
+  .pm-stack .pm-eyebrow { font-size:9px }
+  .pm-peer { padding:6px; font-size:11.5px; gap:4px }
+  .pm-peer .mono { display:none }
+  .pm-center { padding:9px 7px }
+  .pm-center b { font-size:13px }
+  .pm-diagram { padding:15px 7px 10px }
+  .pm-net { column-gap:6%; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1fr) }
+  .pm-center .pm-eyebrow,.pm-center .small { font-size:10px }
+  .pm-row .tail { font-size:11px }
+  .pm-tabs { gap:15px }
+  .pm-tabs button { font-size:12px }
+}
+</style>
+</head>
+<body>
+<script id="weave-data" type="application/json">__WEAVE_DATA__</script>
+<header id="top"></header>
+<div id="versions"></div>
+<main id="app" class="hide-left">
+  <button id="scrim" aria-label="Close explorer" tabindex="-1"></button>
+  <nav id="explorer" class="pane" aria-label="Explorer"></nav>
+  <article class="focus" aria-label="Selected finding">
+    <div class="strip toolbar" id="tools"></div>
+    <div id="surface"></div>
+  </article>
+  <aside id="inspector" class="pane" aria-label="Inspector">
+    <div class="strip" id="inspector-tools"></div>
+    <div id="reading" class="scroll" tabindex="0"></div>
+  </aside>
+</main>
+<footer id="status"></footer>
+<dialog id="dialog" aria-label="Workbench"></dialog>
+<div id="announce" class="vr" role="status"></div>
+<noscript>Allow JavaScript to inspect this self-contained report or use the Weave CLI.</noscript>
+<script>
+(function () {
+  'use strict';
+  var TOKEN = '__WEAVE' + '_DATA__';
+  var MAXF = 8000;
+  var NS = 'http://www.w3.org/2000/svg';
+  var STRIP = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+  var BLOCKED = /^(on|href$|src$|xlink:href$|srcdoc$|action$|formaction$|style$)/i;
+  var KINDS = {
+    dispatch_pair:['Dp','Shared read'],typed_recipients:['Tr','Two recipients'],repeated_order:['Ro','Repeated ordering'],
+    ordered_projection:['Op','Ordered result'],ordering_policy:['Kp','Key evaluation'],partitions:['Gp','Group construction'],
+    runtime_surface:['Ts','Runtime support'],serial_callback:['Cb','Callback sequence'],rollback:['Rb','Rollback'],
+    recovery:['Er','Error boundary'],receiver_use:['Rc','Receiver lifetime'],mapping:['Mp','Mapping expansion'],selection_pair:['Sl','Selection and invocation'],representation:['Rp','Representation'],consumers:['Us','Producer uses'], ordering:['Or','Ordering'],alternative:['Al','Alternative'],drain:['Dr','Queue'],overlap:['Ov','Overlap'],demand:['Dm','Demand'],scan:['Sc','Repeated search'],selection:['Sl','Selection'],area:['Ar','Investigation area'],
+    rebuild:['Rb','Rebuild'],batch:['Bt','Batch'],amplification:['Am','Nested work'],route:['Rt','Route'],bypass:['Bp','Bypass'], opportunity:['Op','Opportunity'], boundary:['Bd','Boundary'], growth: ['Gr', 'Growth'], reuse: ['Ru', 'Reuse'], repeat: ['Rp', 'Repeat'], branch: ['Br', 'Branch'], lookup: ['Lk', 'Lookup'],
+    diagnostic: ['Dx', 'Diagnostic'], reopen: ['Ro', 'Reopen'], record: ['Rc', 'Record'],
+    probe: ['?', 'Investigation'], contrast: ['Ct', 'Branch contrast'], text: ['Tx', 'Text occurrence'],
+    shared: ['Sh', 'Shared premise'], file: ['Fi', 'File'] };
+  var has = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
+
+  /* ---------- untrusted input normalisation ---------- */
+  function txt(v, max) {
+    var s = typeof v === 'string' ? v : (typeof v === 'number' && isFinite(v)) || typeof v === 'boolean' ? String(v) : '';
+    s = s.replace(STRIP, '');
+    if (max && s.length > max) s = s.slice(0, max) + '…';
+    return s;
+  }
+  function nat(v) { return typeof v === 'number' && isFinite(v) && v >= 0 ? Math.floor(v) : null; }
+  function arr(v) { return Array.isArray(v) ? v : []; }
+  function obj(v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+  function opt(o, k, max) { return o[k] === undefined || o[k] === null ? null : (txt(o[k], max) || null); }
+
+  function normEvidence(e) {
+    e = obj(e);
+    var basis = opt(e, 'basis', 32), kind = opt(e, 'kind', 32);
+    return {
+      path: txt(e.path, 4096), line: nat(e.line), endLine: nat(e.end_line), column: nat(e.column), symbol: txt(e.symbol, 1024),
+      role: txt(e.role, 256), digest: txt(e.digest, 256), revision: opt(e, 'revision', 256),
+      branch: opt(e, 'branch', 1024), basis: basis, kind: kind,
+      text: basis === 'text' || kind === 'text'
+    };
+  }
+  function normShared(v) {
+    if (!v || !Array.isArray(v.goals)) return null;
+    return {count: nat(v.goal_count), premise: opt(v, 'premise_id', 80), explicit: v.link === 'explicit', changed: v.changed === true, source: normEvidence(v.source),digest:txt(v.recorded_digest,256),checkedDigest:opt(v,'checked_digest',256),
+      goals: v.goals.slice(0, 5).map(function (raw) {
+        var item = obj(raw);
+        return {goal: txt(item.goal, 320), check: txt(item.check, 600), others: nat(item.other_inputs), id: txt(item.record_id, 128),
+          intent: txt(item.intent_id, 100), ref: opt(item,'decision_ref',320), snapshot: opt(item,'recorded_snapshot',256), state: txt(item.behavior_state,24),
+          reason: opt(item, 'reason', 240), guard: opt(item, 'must_hold', 240), operation: opt(item, 'operation', 240),
+          changedCheck: item.check_changed === true, changedInput: item.other_input_changed === true,
+          checks: arr(item.checks).slice(0,16).map(normEvidence)};
+      })};
+  }
+  function normTiming(v) {
+    const t=obj(v);
+    const data=[t.total_us,t.part_us,t.target_us,t.floor_us,t.outside_needed_us,t.evidence_index];
+    if (!data.every(n=>Number.isSafeInteger(n)&&n>=0) || !t.total_us || !t.target_us ||
+        t.total_us-t.part_us!==t.floor_us || Math.max(0,t.floor_us-t.target_us)!==t.outside_needed_us) return null;
+    return t;
+  }
+  function normFinding(f, i) {
+    f = obj(f);
+    return {
+      index: i, id: txt(f.id, 128), recordId: opt(f, 'record_id', 128), kind: txt(f.kind, 64), standing: txt(f.standing, 64),
+      recheck:f.recheck ? {
+        id:txt(f.recheck.id,64),snapshot:txt(f.recheck.snapshot,80),state:txt(f.recheck.state,24),
+        result:txt(f.recheck.result,16),observation:txt(f.recheck.observation,400),
+        evidence:arr(f.recheck.evidence).slice(0,16).map(normEvidence),
+        missing:arr(f.recheck.missing).slice(0,16).map(x=>txt(x,600))
+      } : null,
+      summary: txt(f.summary, MAXF), alternative: txt(f.alternative, MAXF), objection: txt(f.objection, MAXF),
+      knowledge: f.foundations ? obj(f.foundations) : null, shared: normShared(f.shared), check: txt(f.check, MAXF), evidence: arr(f.evidence).slice(0, 64).map(normEvidence),
+      affected:arr(f.affected).slice(0,3).map(raw=>{
+        const a=obj(raw);
+        return {goal:txt(a.goal,320),id:txt(a.record_id,128),entry:normEvidence(a.entry),check:txt(a.check,600),
+          prior:opt(a,'alternative',240),risk:opt(a,'caveat',240),retry:opt(a,'revisit',240),
+          tests:arr(a.tests).slice(0,8).map(normEvidence),guard:opt(a,'must_hold',240),reason:txt(a.reason,240)};
+      }),
+      timing:normTiming(f.time_bound), dropped: Math.max(0, arr(f.evidence).length - 64)
+    };
+  }
+  function normReport(r) {
+    r = obj(r); var c = obj(r.coverage);
+    // Connections reference two independent evidence lists. Keep their
+    // indices local so the reported graph never borrows a live citation.
+    const raw=arr(r.findings).slice(0,1000), findings=raw.map(normFinding);
+    const saved=new Map();
+    for (const item of findings) {
+      item.connections=[];
+      if(item.recordId) saved.set(item.recordId,item);
+    }
+    raw.forEach((item,index)=>{
+      const from=findings[index];
+      arr(obj(item).connections).slice(0,3).forEach(rawLink=>{
+        const note=obj(rawLink), id=txt(note.record_id,64);
+        if (!id||!note.foundations) return;
+        const link=arr(note.links).map(obj).find(e=>Number.isInteger(e.live)&&Number.isInteger(e.recorded)&&
+            from.evidence[e.live]&&arr(note.evidence)[e.recorded]);
+        if (!link) return;
+        let target=saved.get(id);
+        if(!target){
+          const changed=note.standing==='recheck';
+          target=normFinding({...note,kind:changed?'reopen':'record',summary:txt(obj(obj(note.foundations).intent).outcome,320)},findings.length);
+          target.connections=[];
+          findings.push(target);saved.set(id,target);
+        }
+        if(!target.evidence[link.recorded]||from===target) return;
+        from.connections.push({index:target.index,to:link.recorded,at:link.live,report:true});
+        target.connections.push({index,to:link.live,at:link.recorded,report:false});
+      });
+    });
+    return {
+      schema: nat(r.schema), status: txt(r.status, 64), mode: txt(r.mode, 128), snapshot: txt(r.snapshot, 256),
+      context:r.context?obj(r.context):null,
+      follow:arr(r.follow).slice(0,6).map(x=>{
+        const link=obj(x);
+        return {anchor:txt(link.anchor,1024),relation:txt(link.relation,80),from:normEvidence(link.from),
+          to:normEvidence(link.to),other:link.also_from?normEvidence(link.also_from):null};
+      }),
+      scan:r.investigation?{metric:txt(r.investigation.metric,80),check:txt(r.investigation.check,512),
+        follow:txt(r.investigation.follow_up,512),evidence:arr(r.investigation.evidence).slice(0,8).map(normEvidence)}:null,
+      next: r.next_observation ? {metric: txt(r.next_observation.metric,80), check: txt(r.next_observation.check, 512), follow: txt(r.next_observation.follow_up, 512)} : null,
+      coverage: { files: nat(c.files), bytes: nat(c.bytes), skipped: nat(c.skipped), parsed: nat(c.syntax_files), text: nat(c.text_files),
+        scope:c.scope?{parsed:nat(c.scope.intact),local:nat(c.scope.local_cpp),partial:nat(c.scope.incomplete),
+          other:nat(c.scope.unparsed),docs:nat(c.scope.documents),usable:nat(c.scope.usable_functions),
+          lost:nat(c.scope.skipped_functions),omitted:nat(c.scope.omitted),entry:txt(c.scope.entry,64),
+          next:txt(c.scope.next,400),
+          stops:arr(c.scope.stops).slice(0,6).map(x=>({at:normEvidence(obj(x).at),via:obj(x).via?normEvidence(obj(x).via):null,
+            reason:txt(obj(x).reason,80),next:txt(obj(x).next,400)})),
+          gaps:arr(c.scope.gaps).slice(0,6).map(g=>({path:txt(obj(g).path,1024),line:nat(obj(g).line),reason:txt(obj(g).reason,120),next:txt(obj(g).next,400)}))}:null,
+        excluded:Object.entries(obj(c.excluded)).slice(0,16).map(([k,v])=>[txt(k,128),nat(v)]),
+        reasons: arr(c.reasons).slice(0, 64).map(function (x) { return txt(x, 512); }).filter(Boolean) },
+      findings,
+      droppedFindings: Math.max(0, arr(r.findings).length - 1000)
+    };
+  }
+  function load() {
+    var node = document.getElementById('weave-data');
+    var raw = node ? node.textContent.trim() : '';
+    if (!raw || raw === TOKEN) return { error: 'empty' };
+    var data;
+    try { data = JSON.parse(raw); } catch (_) { return { error: 'parse' }; }
+    if (obj(data).project_map && Array.isArray(data.project_map.areas)) return {project:obj(data.project_map)};
+    var list = arr(obj(data).reports).slice(0, 12), out = [];
+    list.forEach(function (x, i) {
+      x = obj(x);
+      if (!x.report || typeof x.report !== 'object' || Array.isArray(x.report)) return;
+      out.push({ label: txt(x.label, 80).replace(/\s+/g, ' ').trim() || 'Report ' + (i + 1), report: normReport(x.report) });
+    });
+    const challenges=arr(obj(data).challenges).slice(0,5).map(x=>({
+      at:normEvidence(obj(x).at), next:txt(obj(x).next,400),check:txt(obj(x).check,1024),
+      branch:arr(obj(x).stages).slice(0,8).map(normEvidence).filter(Boolean).map(e=>[cap(e.role.replace(/_/g," ")),e]).concat(obj(x).branch ? [['Original guard','guard'],['Displaced','displaced'],['Proposed call','proposed_call'],['Selected','selected']]
+        .map(([label,key])=>[label,normEvidence(obj(obj(x).branch)[key])]).filter(([,e])=>e) : []),
+      obligations:arr(obj(x).obligations).slice(0,3).map(y=>({
+        need:txt(obj(y).must_hold,360),check:txt(obj(y).check,400),id:txt(obj(y).record_id,64),
+        option:txt(obj(y).alternative,240),blocker:txt(obj(y).blocker,240),risk:txt(obj(y).caveat,240),
+        route:obj(y).proposed_use?['call','target'].map(key=>normEvidence(obj(obj(y).proposed_use)[key])).filter(Boolean):[],
+        retry:txt(obj(y).revisit,240),changed:arr(obj(y).changed).slice(0,3).map(normEvidence).filter(Boolean)
+      }))
+    }));
+    return out.length ? { reports: out, challenges, replay:txt(obj(data).replay_experiment,256) } : { error: 'shape' };
+  }
+
+  /* ---------- safe DOM builders (no innerHTML, no URL attributes) ---------- */
+  function build(svg, tag, props, kids) {
+    var n = svg ? document.createElementNS(NS, tag) : document.createElement(tag);
+    if (props) Object.keys(props).forEach(function (k) {
+      var v = props[k];
+      if (v === null || v === undefined || v === false) return;
+      if (k === 'text') n.textContent = String(v);
+      else if (k === 'on') Object.keys(v).forEach(function (ev) { n.addEventListener(ev, v[ev]); });
+      else if (BLOCKED.test(k)) throw new Error('blocked attribute ' + k);
+      else n.setAttribute(k, v === true ? '' : String(v));
+    });
+    (function add(list) {
+      list.forEach(function (c) {
+        if (c === null || c === undefined || c === false) return;
+        if (Array.isArray(c)) add(c);
+        else n.appendChild(typeof c === 'object' ? c : document.createTextNode(String(c)));
+      });
+    })(kids);
+    return n;
+  }
+  function h(t, p) { return build(false, t, p, [].slice.call(arguments, 2)); }
+  function s(t, p) { return build(true, t, p, [].slice.call(arguments, 2)); }
+
+  /* ---------- helpers ---------- */
+  function kindInfo(k) {
+    if (has(KINDS, k)) return { code: KINDS[k][0], label: KINDS[k][1], attr: k };
+    return { code: (k.slice(0, 2) || '?'), label: k || 'Unknown kind', attr: 'other' };
+  }
+  function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+  function bytes(n) {
+    if (n === null) return 'unknown';
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1048576).toFixed(1) + ' MB';
+  }
+  function cut(str, n) { return str.length > n ? str.slice(0, Math.max(1, n - 1)) + '…' : str; }
+  function tail(str, n) { return str.length > n ? '…' + str.slice(str.length - n + 1) : str; }
+  function base(p) { var i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')); return i >= 0 ? p.slice(i + 1) : p; }
+  function lines(e) {
+    if (!e.line) return '?';
+    return e.endLine && e.endLine > e.line ? e.line + '–' + e.endLine : e.line + (e.column > 1 ? ':' + e.column : '');
+  }
+  function loc(e) { return (e.path || '(no path)') + ':' + lines(e); }
+  function anchor(e) {
+    if (e.role==='file') return e.path;
+    const span=e.endLine && e.endLine>e.line ? '-'+e.endLine : '';
+    return e.line ? e.path+':'+e.line+span : e.path;
+  }
+  function breakName(value) {
+    // Prefer identifier boundaries to splitting a name mid-word. Word
+    // breaks are elements, so selecting or copying keeps the exact symbol.
+    return value.split(/(?<=[_.\/-])/).map((part,i)=>[i?h('wbr'):null,part]);
+  }
+  function shortLoc(e, n) {
+    var b = base(e.path) || '(no path)';
+    var suffix = ':' + lines(e);
+    return tail(b, Math.max(4, n - suffix.length)) + suffix;
+  }
+
+  const $ = id => document.getElementById(id);
+  const app = $('app'), dialog = $('dialog'), surface = $('surface');
+  const narrow = matchMedia('(max-width:720px)'), drawer = matchMedia('(max-width:1030px)');
+  const DATA = load();
+  const S = { r:0, f:0, e:0, goal:-1, check:0, extra:'', edge:null, mode:'graph', trace:false };
+  const paths = {
+    search:'M16 16l5 5 M18 10.5A7.5 7.5 0 1 1 3 10.5a7.5 7.5 0 1 1 15 0',
+    left:'M3 4H21V20H3Z M9 4V20', right:'M3 4H21V20H3Z M15 4V20',
+    sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v3m0 16v3M1 12h3m16 0h3M4.3 4.3l2.1 2.1m11.2 11.2 2.1 2.1M4.3 19.7l2.1-2.1M17.6 6.4l2.1-2.1',
+    moon:'M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z',
+    tree:'M10 2h5v5h-5zM3 16h5v5H3zM16 16h5v5h-5zM12.5 7v4.5m-7 4V12h13v3.5',
+    list:'M3 5h2m4 0h12M3 12h2m4 0h12M3 19h2m4 0h12',
+    branch:'M5 4v12m3 3a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0M18 8c0 8-13 2-13 8',
+    next:'M9 5l7 7-7 7', prev:'M15 5l-7 7 7 7', down:'M5 9l7 7 7-7', up:'M5 15l7-7 7 7',
+    more:'M5 12h.5m6 0h.5m6 0h.5', plus:'M5 12h14M12 5v14', minus:'M5 12h14',
+    fit:'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5',
+    trace:'M6 12h12m-6-6v12M15 3h6v6m-18 0V3h6m-6 12v6h6m6 0h6v-6',
+    file:'M5 2h9l5 5v15H5zM14 2v6h5', call:'M4 5v5a4 4 0 0 0 4 4h12m-6-6 6 6-6 6',
+    guard:'M12 2l10 10-10 10L2 12zM12 8v5m0 3v.01',
+    test:'M8 3h8m-6 0v7l-6 9q-1 2 1.5 2h13q2.5 0 1.5-2l-6-9V3M8 14h8',
+    code:'M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18', repeat:'M3 11V8q0-3 3-3h14l-3-3m3 3-3 3M21 13v3q0 3-3 3H4l3 3m-3-3 3-3',
+    pin:'M9 3h6v6l4 6H5l4-6zM12 15v7', link:'M10 6l2-2a5.66 5.66 0 1 1 8 8l-3 3m-3 3-2 2a5.66 5.66 0 1 1-8-8l3-3m1 7L16 8',
+    copy:'M9 8h11v13H9zM5 16H3V3h11v2', cross:'M6 6l12 12M6 18 18 6', ok:'M4 12l5 5L20 6',
+    lock:'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3M12 15v2', collapse:'M6 9l6-5 6 5M6 15l6 5 6-5',
+    compare:'M8 2v16M3 13l5 5 5-5M16 22V6M11 11l5-5 5 5',
+    aim:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+    info:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.01',
+    keyboard:'M2 5h20v14H2zM5 9h1m3 0h1m3 0h1m3 0h1M5 12h1m3 0h1m3 0h1m3 0h1M8 15h8',
+    record:'M5 3h14v18l-7-4-7 4z', route:'M3 20h4l13-13-4-4L3 16zM13 6l4 4M13 20h8'
+  };
+  function icon(name, size=15, cls='') {
+    return s('svg',{class:'ico '+cls, width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',
+      'stroke-width':1.65,'stroke-linejoin':'round','stroke-linecap':'round','aria-hidden':'true'},s('path',{d:paths[name]}));
+  }
+  function btn(key, label, click, children, cls='icon', props={}) {
+    return h('button',{type:'button',class:cls,'data-key':key,title:label,'aria-label':label,on:{click},...props},children);
+  }
+  function keyButton(key, label, action, glyph, extra={}) {
+    return btn(key,label,action,icon(glyph,16),'icon',extra);
+  }
+  function field(name,value,mono=false) {
+    return value === null || value === undefined || value === '' ? null :
+      [h('dt',null,name),h('dd',{class:mono?'mono':''},value)];
+  }
+  function byKey(key) {
+    return document.querySelector('[data-key="'+CSS.escape(key)+'"]');
+  }
+  function focusKey(key) {
+    const el=byKey(key);
+    if (el) el.focus({preventScroll:true});
+  }
+  function disclose(label,content,open=false,cls='') {
+    return h('details',{open},h('summary',{class:cls},icon('next',12,'chevron'),label),content);
+  }
+  function cap(str) { return str ? str.charAt(0).toUpperCase()+str.slice(1).replace(/_/g,' ') : ''; }
+  const flag = value => String(!!value);
+  const count = n => h('span',{class:'count'},n);
+  const spacer = () => h('span',{class:'spacer'});
+  const sep = () => h('span',{class:'sep'});
+  const identity = f => f.recordId ? 'record/'+f.recordId : f.id ? 'finding/'+f.id : '';
+  const rep = () => DATA.reports[S.r].report;
+  const finding = () => rep().findings[S.f];
+  const ownsSource = () => S.goal<0 && !S.extra;
+  const current = () => S.extra==='check' ? finding()?.shared?.goals[S.goal]?.checks[S.check] :
+    ownsSource() ? finding()?.evidence[S.e] : null;
+  const selectedNode = n => S.goal>=0 ? n.goal===S.goal && !!n.check===(S.extra==='check') :
+    n.key===(S.extra||'ev-'+S.e);
+  function defaultMode(f) {
+    // A bare text hit or a single location is more useful as a location than as a graph.
+    return f && !f.knowledge && !f.shared && (f.evidence.length<2 || f.kind==='text') ? 'outline':'graph';
+  }
+  const label = () => DATA.reports[S.r].label;
+  const limit = (n,min,max) => Math.min(max,Math.max(min,n));
+  function category(e) {
+    if (/^changed_/.test(e.role)) return 'change';
+    if (/^test$|assertion|_check$|test_call|_example/.test(e.role)) return 'test';
+    if (/guard|condition|loop|guarantee|^when_/.test(e.role)) return 'guard';
+    if (/call|literal|_behavior|target/.test(e.role)) return 'call';
+    if (e.text) return 'neutral';
+    return 'type';
+  }
+  function glyph(e) {
+    if (/guard|condition|loop|^when_/.test(e.role)) return 'guard';
+    if (/assertion|_check$|^test$|test_call|_example/.test(e.role)) return 'test';
+    if (/call/.test(e.role)) return 'call';
+    if (/premise/.test(e.role)) return 'link';
+    if (e.branch) return 'branch';
+    return e.text?'file':'code';
+  }
+  function role(e) {
+    const roles = {
+      receiver_field:'Receiver declaration',recipient:'Recipient method',forwarded_value:'Forwarded value',shared_owner:'Shared owner',
+      read_binding:'State read',peer_materialization:'Other collection',peer_output:'Other result',api_call:'API use',
+      library_setting:'Type library',array_origin:'Array evidence',returned_value:'Value handoff',
+      initial_value:'Starting value',outcome:'Final outcome',first_write:'First append',second_write:'Second append',
+      cleanup:'Undo operation',release:'Release guard',producer_origin:'Producer binding',key_read:'Indexed access',argument:'Passed onward',invocation:'Invoked name',iteration:'Iteration',
+      reexport:'Re-export',receiver_alias:'Receiver copy',forwarded_result:'Forwarded result',
+      call:'Call site',peer_call:'Other call site',candidate_definition:'Candidate definition',
+      alternative_definition:'Existing alternative',peer_operation:'Other operation',callback_call:'Call in callback',
+      declaration:'Shared declaration',dependency_loop:'Loop in dependency',stopped_at:'Unresolved call',preparation:'Prepare state',
+      projected_output:'Append result',producer_order:'Earlier sort',order_check:'Order check',projection:'Input read',second_input:'Other input',
+      front_removal:'Remove front',repeated_order:'Repeated sort',overlap:'Growing prefix',
+      ordering:'Full ordering',demand:'Result used',per_item:'Item operation',other_consumer:'Other consumer',
+      search:'Search',skip:'Skipped items',construction:'Construction',wait:'Wait',
+      decision:'Default policy',entry_call:'Entry point',intermediate_call:'Through',producer_call:'Read here',
+      producer:'Producer',consumer_call:'Passed here',consumer:'Adapter',
+      producer_condition:'Condition to verify',next_condition:'Next decision to check',
+      reported_call:'Measured call site',reported_target:'Measured operation',reported_condition:'Reported outcomes',
+      other_call:'Second caller',other_read:'Other result in use',opposite_call:'Caller with the opposite flag',
+      peer_producer:'Other producer',peer_read:'Same field on another path',control_call:'Count separately',
+      field_input:'Value supplied here',field_calculation:'Common calculation',
+      peer_input:'Other representation',peer_field:'Field read by a second caller',
+      fresh_storage:'New storage',source_loop:'Original input',output_write:'Possible output write',mutable_receiver:'Method takes a mutable receiver',
+      receiver_replace:'Replace the original',copy_method:'Another user of storage',member_copy:'Field copied',
+      shared_setup:'Shared setup',setup_guard:'First use condition',setup_call:'Setup call',setup_entry:'Another route to setup',
+      factory_call:'Earlier call',factory:'Earlier representation',conversion_call:'Conversion call',
+      conversion:'Conversion and field transfer',preparation_definition:'Preparation method',
+      earlier_reader:'Read before conversion',later_reader:'Read after conversion',
+      policy_loop:'Rules visited',policy_input:'Input to check',policy_default:'Absent input replaced',policy_call:'Check applied',shared_policy:'Common check',
+      saved_offset:'Position saved',payload_append:'Buffer extended',offset_pop:'Position retrieved',suffix_read:'Suffix inspected',suffix_take:'Suffix detached',
+      state_install:'Instance dictionary replaced',dispatch_check:'Check actual dispatch',
+      selector_call:'Selection',selection_loop:'Selection order',selected_item:'Item returned',selected_field:'Member selected',
+      other_loop:'Other traversal',traversed_field:'Member visited',
+      receiver_type:'Parameter annotation',receiver_store:'Receiver assignment',receiver_import:'Declared type import',
+      annotation_import:'Type checking import',receiver_class:'Annotated class',receiver_defaults:'Omitted defaults',
+      suggested_alternative:'Proposed alternative',alternative_call:'Work inside the alternative',
+      base_method:'Base method',derived_class:'Derived class',base_import:'Import of base class',
+      possible_override:'Check this override',proposed_override:'Possible override in the proposal',
+      proposed_call:'Possible remaining call',proposed_definition:'Proposed target',
+      per_item_call:'Per-item call',per_item_definition:'Possible helper',
+      outer_loop:'Outer loop',inner_loop:'Inner loop',membership:'Membership test',append:'Append on miss',
+      key_match:'Key comparison',competing_call:'Other call to time',
+      test_call:'Test assertion',via_call:'Caller',span:'Selected lines',batch_call:'Batch call',
+      avoidable_call:'Call before exit',timed_source:'Measured source',when_true:'Active when true',when_false:'Active when false',
+      first_example:'First assertion',second_example:'Second assertion',
+      guard:'Guard',boundary_call:'Boundary call',possible_caller:'Possible caller',
+      shared_premise:'Shared premise',test_path_occurrence:'Text in test path',occurrence:'Text match',
+      filename_occurrence:'Filename match',recorded_architecture:'Architecture',recorded_premise:'Premise',
+      recorded_alternative:'Prior option',recorded_dependency:'Watched dependency',
+      changed_alternative:'Changed option',changed_dependency:'Changed dependency',
+      returned_call:'Returned call',returned_definition:'Returned operation',
+      recorded_behavior:'Behavior',recorded_guarantee:'Guarantee',recorded_check:'Check'
+    };
+    return has(roles,e.role) ? roles[e.role] : cap(e.role) || (e.text?'Text match':'Source');
+  }
+  function findingIcon(f) {
+    const names = {ordering:'compare',alternative:'compare',drain:'repeat',overlap:'repeat',demand:'aim',route:'link',scan:'repeat',area:'trace',amplification:'repeat',selection:'guard',rebuild:'repeat',batch:'call',bypass:'branch',opportunity:'link',boundary:'compare',growth:'repeat',interaction:'test',bound:'aim',reuse:'branch',repeat:'repeat',probe:'aim',branch:'branch',record:'record',reopen:'record',shared:'link',contrast:'compare',diagnostic:'guard'};
+    return has(names,f.kind)? names[f.kind] : 'search';
+  }
+  function subject(f) {
+    const main = (['probe','bypass'].includes(f.kind)?f.evidence.find(e=>e.role==='target'):f.evidence.find(e=>e.role==='candidate_definition')) || f.evidence[0];
+    return txt(obj(f.knowledge?.intent).outcome,320) || f.shared?.premise ||
+      main?.symbol || (main && base(main.path)) || f.summary || kindInfo(f.kind).label;
+  }
+  function title(f) {
+    if(f.recheck){
+      if(f.recheck.state==='unresolved')return 'Check input unavailable';
+      if(f.recheck.state==='changed')return 'Changed since check';
+      return f.recheck.result==='passed'?'Reported pass':'Reported failure';
+    }
+    if (f.kind==='reopen') {
+      const changes=f.evidence.filter(e=>e.role.startsWith('changed_'));
+      if (changes.length===1) return cap(changes[0].role.slice(8))+' changed';
+      return changes.length?plural(changes.length,'input')+' changed':'Changed inputs';
+    }
+    const names={ordering:'Order across stages',alternative:'Existing alternative',drain:'Front removal',overlap:'Overlapping ranges',demand:'Work vs. result',route:'Path to trace',scan:'Repeated search',area:'Investigation area',amplification:'Nested work',selection:'Selection boundary',rebuild:'Repeated build',batch:'Per-item wait',bypass:'Forwarding layer',opportunity:'Common decision',boundary:'Value boundary',growth:'Scaling check',interaction:'Combined case',bound:'Serial timing',record:'Saved decision',repeat:'Repeated work',contrast:'Conditional calls',
+      probe:'Investigation',text:'Text match',lookup:'Source',shared:f.shared?.explicit?'Shared premise':'Matching reports'};
+    return has(names,f.kind)?names[f.kind]:kindInfo(f.kind).label;
+  }
+  function subtitle(f) {
+    if(f.recheck)return title(f);
+    if (f.kind==='record') return 'Recorded inputs match';
+    if (f.kind==='reopen'||f.kind==='probe') return title(f);
+    return title(f)+(f.standing?' · '+f.standing:'');
+  }
+  function compare(f,r) {
+    const id=identity(f);
+    return id ? r.findings.find(t=>identity(t)===id) : null;
+  }
+  function describe(r) {
+    return r.status==='no_match'?'No match':r.status==='partial'?'Partial':r.status==='found'?'Found':'Unknown status';
+  }
+
+  /* A record can keep its identity while a premise gets a new fingerprint. */
+  function readHash() {
+    const q = new URLSearchParams(location.hash.slice(1));
+    if (DATA.reports[+q.get('r')]) S.r = +q.get('r');
+    const r=rep(), id=q.get('f'), record=q.get('record');
+    let index = record ? r.findings.findIndex(f=>f.recordId===record) : -1;
+    if (index<0 && id) index=r.findings.findIndex((f,i)=>(f.id||'i'+i)===id);
+    S.f = Math.max(0,index);
+    const f=finding(), e=+q.get('e');
+    const absent=!!(id && index<0);
+    S.e=!absent && f?.evidence[e]?e:0;
+    S.goal=!absent && q.has('goal') && f?.shared?.goals[+q.get('goal')] ? +q.get('goal') : -1;
+    S.extra='';
+    const extra=q.get('part');
+    if (extra && !absent && f) {
+      if (S.goal>=0) {
+        S.check=+q.get('check');
+        S.extra=extra==='check' && f.shared.goals[S.goal].checks[S.check]?'check':'';
+      }
+      else if (graphLayout(f,false).boxes.some(n=>n.key===extra && n.goal===undefined && !Number.isInteger(n.ev))) S.extra=extra;
+    }
+    S.mode=['graph','outline'].includes(q.get('view')) ? q.get('view') : defaultMode(f);
+    S.edge=null;
+    const outdated = q.has('at') && q.get('at')!==r.snapshot;
+    return absent ? 'The linked finding is absent. Showing the current report.' :
+      outdated ? 'The checkout has changed since this link was saved. These sources are from the newer report.' : '';
+  }
+  function saveHash(push=false) {
+    const f=finding(), q=new URLSearchParams();
+    q.set('r',S.r);
+    if (f) {
+      q.set('f',f.id || 'i'+S.f);
+      if (f.recordId) q.set('record',f.recordId);
+      q.set('e',S.e);
+      if (S.goal>=0) q.set('goal',S.goal);
+      if (S.extra) q.set('part',S.extra);
+      if (S.extra==='check') q.set('check',S.check);
+      q.set('view',S.mode);
+    }
+    if (rep().snapshot) q.set('at',rep().snapshot);
+    const hash='#'+q;
+    if (location.hash===hash) return;
+    try {
+      if (push) history.pushState(null,'',hash);
+      else history.replaceState(null,'',hash);
+    } catch (_) { /* Some local file readers prohibit this. */ }
+  }
+  function go(index, evidence=0, report=S.r, goal=-1, keepMap=false) {
+    const r=DATA.reports[report].report;
+    S.r=report;
+    S.f=r.findings[index]?index:0;
+    S.e=finding()?.evidence[evidence]?evidence:0;
+    S.goal=finding()?.shared?.goals[goal]?goal:-1;
+    if (!keepMap) { S.extra=''; S.mode=defaultMode(finding()); }
+    if (S.extra==='check' && !current()) S.extra='';
+    S.edge=null;
+    if (drawer.matches) app.classList.add('hide-left');
+    render('',keepMap,true);
+  }
+  function switchReport(i) {
+    if (i===S.r || !DATA.reports[i]) return;
+    const f=finding(), next=f && compare(f,DATA.reports[i].report);
+    const e=f?.evidence[S.e], id=f?.shared?.goals[S.goal]?.id;
+    let target=0;
+    if (next && e) {
+      const same = item=>item.path===e.path && item.symbol===e.symbol &&
+        item.role.replace(/^(changed|recorded)_/,'')===e.role.replace(/^(changed|recorded)_/,'');
+      target=same(next.evidence[S.e]||{path:null})?S.e:Math.max(0,next.evidence.findIndex(same));
+    }
+    const goal=id?next?.shared?.goals.findIndex(g=>g.id===id):-1;
+    go(next?.index||0,target,i,goal,!!next);
+    focusKey('tab-'+i);
+  }
+  function navigate(delta) {
+    const i=S.f+delta;
+    if (rep().findings[i]) { go(i); focusKey('f-'+i); }
+  }
+  function togglePanel(side,show) {
+    const hidden='hide-'+side;
+    app.classList.toggle(hidden,show===undefined?!app.classList.contains(hidden):!show);
+    if (side==='right') app.classList.remove('expanded');
+    if (drawer.matches && side==='left' && !app.classList.contains(hidden)) {
+      focusKey('f-'+S.f);
+    }
+    refreshPanels();
+  }
+  function refreshPanels() {
+    for (const side of ['left','right']) {
+      const b=byKey('toggle-'+side);
+      if (b) b.setAttribute('aria-expanded',flag(!app.classList.contains('hide-'+side)));
+    }
+    const expanded=app.classList.contains('expanded');
+    const b=byKey('expand');
+    if (b) {
+      b.replaceChildren(icon(expanded?'down':'up',16));
+      b.title=expanded?'Show graph':'Expand inspector';
+      b.setAttribute('aria-label',b.title);
+    }
+  }
+  function logo() {
+    return s('svg',{viewBox:'0 0 28 24',fill:'none','stroke-width':2.4,'aria-hidden':'true'},
+      s('path',{stroke:'currentColor',d:'M1 4l8 16 8-16m-6 0 8 16 8-16'}),
+      s('path',{stroke:'var(--bar)',d:'M12.3 10.6l3.4 3.8','stroke-width':4}),
+      s('path',{stroke:'currentColor',d:'M11 4l8 16'}));
+  }
+  function topBar() {
+    const mark=logo();
+    $('top').replaceChildren(
+      h('div',{class:'line scope'},h('div',{class:'brand'},mark,'Weave'),h('span',{class:'slash'},'/'),
+        h('span',{class:'line name'},icon(DATA.reports.length>1?'compare':'branch',14),
+          h('span',{class:'ell'},DATA.reports.length>1?'What if':label())),
+        rep().snapshot?btn('snapshot','Report details',showCoverage,rep().snapshot.slice(0,8),'mono'):null),
+      btn('jump','Jump to a finding or location',showJump,
+        [icon('search'),h('span',{class:'ell'},'Find a symbol, file or finding'),spacer(),h('kbd',null,/Mac/.test(navigator.platform)?'⌘ K':'Ctrl K')],'jump'),
+      h('div',{class:'line utilities'},
+        keyButton('toggle-left','Toggle explorer',()=>togglePanel('left'),'left',{'aria-controls':'explorer'}),
+        keyButton('toggle-right','Toggle inspector',()=>togglePanel('right'),'right',{'aria-controls':'inspector'}),
+        sep(),keyButton('theme','Switch color theme',()=>{
+          const light=document.documentElement.classList.toggle('light');
+          byKey('theme').replaceChildren(icon(light?'moon':'sun',16));
+        },document.documentElement.classList.contains('light')?'moon':'sun')));
+    refreshPanels();
+  }
+  function differences(other) {
+    const a=rep().findings, b=other.report.findings;
+    const changed=a.filter(f=>{const same=compare(f,other.report); return same && same.id!==f.id;});
+    const unique=a.filter(f=>!compare(f,other.report)), missing=b.filter(f=>!compare(f,rep()));
+    return {changed, unique, missing, unchanged:a.length-changed.length-unique.length};
+  }
+  function renderVersions(warning) {
+    const t=$('versions'), list=DATA.reports;
+    t.replaceChildren();
+    if (list.length>1) {
+      const tabs=h('div',{class:'tabs',role:'tablist','aria-label':'Reports'});
+      list.forEach((r,i)=>{
+        const b=btn('tab-'+i,r.label,()=>switchReport(i),[icon(i?'route':'branch',14),r.label,
+          h('small',null,r.report.findings.length)],'tab',{role:'tab',tabindex:i===S.r?0:-1,
+          'aria-selected':flag(i===S.r),'aria-controls':'app'});
+        b.addEventListener('keydown',ev=>{
+          if (ev.key!=='ArrowLeft' && ev.key!=='ArrowRight') return;
+          ev.preventDefault();
+          switchReport((i+list.length+(ev.key==='ArrowLeft'?-1:1))%list.length);
+        });
+        tabs.append(b);
+      });
+      const other=S.r===0?1:0, d=differences(list[other]);
+      const message = d.changed.length ? plural(d.changed.length,'record')+' with changed evidence' :
+        d.unique.length||d.missing.length ? d.unique.length+' only here · '+d.missing.length+' only there' :
+          DATA.replay?'Revisit original experiment':plural(d.unchanged,'finding')+' unchanged';
+      const n=d.changed.length||d.unique.length+d.missing.length;
+      const compareBtn=btn('changes',message,()=>showChanges(other),[
+        h('span',{class:'long ell'},message),h('span',{class:'short'},n?n+' changed':DATA.replay?'Revisit':'Same'),icon('next',12)
+      ],'line');
+      t.append(h('div',{class:'versions line'},tabs,h('section',{class:'compare','aria-label':'Report comparison'},compareBtn)));
+    }
+    if (warning) t.append(h('div',{class:'notice',role:'status'},warning));
+  }
+  function renderFooter() {
+    const r=rep(), c=r.coverage, problem=r.status==='partial'||r.schema!==1||r.droppedFindings;
+    const bits=[h('span',{class:'line '+(problem?'guard':'')},icon(problem?'guard':'info',13),describe(r)),
+      sep(),h('span',null,c.files===null?'Unknown scope':plural(c.files,'file')),
+      h('span',{class:'wide'},'·  '+bytes(c.bytes)),h('span',{class:'wide'},'·  '+(c.parsed??'?')+' parsed'),
+      h('span',{class:'narrow-hide'},'·  '+(c.text??'?')+' text index')];
+    if (c.skipped||c.reasons.length) bits.push(h('span',{class:'guard narrow-hide'},c.skipped?c.skipped+' skipped':plural(c.reasons.length,'limit')));
+    $('status').replaceChildren(btn('coverage','Report coverage and snapshot',showCoverage,bits,'line'),
+      spacer(),h('span',{class:'status-text line'},icon('lock',12),'Read only'),sep(),
+      h('span',{class:'secondary status-text'},cap(r.mode)),btn('keys','Keyboard shortcuts',showKeys,[icon('keyboard',15),'Shortcuts'],'line shortcut-btn'));
+  }
+
+  function renderExplorer() {
+    const r=rep(), f=finding(), tree=h('div',{class:'scroll tree'}), files=new Map();
+    const hits=r.findings.map((entry,i)=>{
+      const other=DATA.reports.length>1?compare(entry,DATA.reports[S.r===0?1:0].report):null;
+      const status=DATA.reports.length>1&&!other?' · only here':'';
+      const b=btn('f-'+i,entry.summary||subject(entry),()=>go(i),[
+        icon(findingIcon(entry),15,'tone'),h('span',null,h('b',null,subject(entry)),
+          h('small',{class:entry.kind==='reopen'?'changed':''},subtitle(entry),status))],
+        'finding',{'aria-current':flag(i===S.f),tabindex:i===S.f?0:-1,'data-color':entry.standing==='recheck'?'change':'type'});
+      b.addEventListener('keydown',ev=>{
+        if (!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(ev.key)) return;
+        ev.preventDefault(); navigate(ev.key==='ArrowUp'||ev.key==='ArrowLeft'?-1:1);
+      });
+      return b;
+    });
+    const section=(label,n,body)=>tree.append(disclose([label,count(n)],body,true,'group-title'));
+    section('Findings',hits.length,hits.length?hits:h('p',{class:'tree-note'},r.scan?.evidence.length?'No findings. See the experiment in the report.':'No locations in this report.'));
+    f?.evidence.forEach((e,i)=>{
+      const group=JSON.stringify([e.path,e.branch,e.revision]);
+      if (!files.has(group)) files.set(group,[]);
+      files.get(group).push({e,i});
+    });
+    const folders=Array.from(files.values()).map(entries=>{
+      const file=entries[0].e, path=file.path||'Unknown file';
+      const name=base(path), dir=path.slice(0,path.length-name.length);
+      const header=[icon('file',14),h('span',{class:'ell',title:path},name,
+        dir?h('small',{class:'muted'},'  '+dir):null,file.branch?h('small',{class:'guard'},'  '+file.branch):null),count(entries.length)];
+      const locations=entries.sort((a,b)=>a.e.line-b.e.line).map(({e,i})=>btn('ol-'+i,
+        role(e)+' · '+(e.symbol?e.symbol+' · ':'')+loc(e),()=>select(i,'ol-'+i),[
+          icon(glyph(e),14,'tone'),h('span',{class:'ell'},e.symbol||role(e)),
+          h('span',{class:'count'},e.line?'L'+e.line:'—')
+        ],'leaf',{'data-color':category(e),'aria-pressed':flag(S.e===i&&ownsSource())}));
+      return disclose(header,locations,true,'file-title');
+    });
+    if (folders.length) section('Files',files.size,folders);
+    if (f?.shared?.goals.length && !f.shared.goals.every(g=>r.findings.some(x=>x.recordId===g.id)))
+      section(f.shared.explicit?'Linked goals':'Matching reports',f.shared.count,
+      f.shared.goals.map((g,i)=>btn('goal-'+i,g.goal,()=>selectGoal(i),
+        [icon('aim',14,'tone'),h('span',null,g.goal)],'finding',{'aria-pressed':flag(S.goal===i),'data-color':'test'})));
+    if (f?.dropped) tree.append(h('p',{class:'tree-note'},f.dropped+' further locations omitted from this view.'));
+    const fold=keyButton('fold','Collapse or expand files',()=>{
+      const close=folders.some(d=>d.open);
+      folders.forEach(d=>{d.open=!close;});
+    },'collapse',{disabled:!folders.length});
+    $('explorer').replaceChildren(h('div',{class:'strip'},h('h2',null,'Explorer'),fold,
+      keyButton('close-left','Hide explorer',()=>togglePanel('left',false),'cross')),tree);
+    byKey('f-'+S.f)?.scrollIntoView({block:'nearest'});
+  }
+  function renderTools() {
+    const f=finding(), graph=S.mode==='graph', running=!!f && graph;
+    const mode=(key,name,glyph)=>btn(key,name,()=>switchMode(key),
+      [icon(glyph),name],'viewtab',{'aria-pressed':flag(S.mode===key),disabled:!f});
+    $('tools').replaceChildren(mode('graph','Graph','tree'),mode('outline','Outline','list'),spacer());
+    if (!running) return;
+    $('tools').append(
+      btn('trace','Highlight connected locations',()=>{
+        S.trace=!S.trace;
+        byKey('trace').setAttribute('aria-pressed',flag(S.trace)); highlight();
+      },[icon('trace',14),h('span',{class:'trace-name'},'Trace')],'action',{'aria-pressed':flag(S.trace)}),
+      sep(),keyButton('zoom-out','Zoom out',()=>zoom(1/1.2),'minus'),
+      btn('zoom-reset','Reset to 100%',()=>zoom(1/map.scale),'100%','zoom-value'),
+      keyButton('zoom-in','Zoom in',()=>zoom(1.2),'plus'),
+      btn('fit','Fit graph',fit,[icon('fit',13),h('span',null,'Fit')],'action fit'));
+  }
+  function switchMode(mode) {
+    if (mode===S.mode) return;
+    S.mode=mode;
+    renderTools();
+    renderSurface(true);
+    saveHash(true);
+    focusKey(mode);
+  }
+  function renderInspectorTools() {
+    const f=finding(), n=f?.evidence.length||0;
+    $('inspector-tools').replaceChildren(h('h2',null,'Inspector'),
+      (f?.check||f?.shared?.goals.length)?btn('to-check','Jump to check',()=>{
+        const check=$('reading').querySelector('[data-check]');
+        if (!check) return;
+        check.scrollIntoView({block:'start'});
+        check.focus({preventScroll:true});
+      },['Check',icon('down',11)],'action to-check'):'',
+      n&&ownsSource()?h('span',{class:'small mono'},(S.e+1)+' / '+n):'',
+      keyButton('prev','Previous source',()=>select(S.e-1,'prev'),'prev',{disabled:S.e===0}),
+      keyButton('next','Next source',()=>select(S.e+1,'next'),'next',{disabled:S.e+1>=n}),
+      keyButton('expand','Expand inspector',()=>{
+        app.classList.toggle('expanded'); refreshPanels();
+      },'up',{id:'expand'}),
+      keyButton('close-right','Hide inspector',()=>togglePanel('right',false),'cross'));
+    refreshPanels();
+  }
+  function select(i,key=null,edge=null) {
+    if (!finding()?.evidence[i]) return;
+    S.e=i; S.goal=-1; S.edge=edge; S.extra='';
+    selectInPlace(key);
+  }
+  function selectGoal(i,key=null,check=-1,edge=null) {
+    const f=finding(), g=f?.shared?.goals[i];
+    if (!g) return;
+    const index=f.evidence.findIndex(e=>loc(e)===loc(f.shared.source));
+    if (index>=0) S.e=index;
+    S.goal=i; S.edge=edge; S.check=check; S.extra=g.checks[check]?'check':'';
+    selectInPlace(key);
+  }
+  function selectInPlace(key) {
+    if (drawer.matches) app.classList.add('hide-left');
+    app.classList.remove('hide-right');
+    const f=finding(), selected=byKey('ol-'+S.e);
+    f.evidence.forEach((e,i)=>{
+      for (const name of ['ol-','row-']) byKey(name+i)?.setAttribute('aria-pressed',flag(i===S.e && ownsSource()));
+    });
+    f.shared?.goals.forEach((g,i)=>byKey('goal-'+i)?.setAttribute('aria-pressed',flag(i===S.goal)));
+    if (selected && !drawer.matches && ownsSource()) {
+      selected.closest('details').open=true;
+      selected.scrollIntoView({block:'nearest'});
+    }
+    if (map && f.kind==='shared' && f.shared?.goals.some(g=>g.checks.length>1)) {
+      const edge=map.layout?.links.indexOf(S.edge);
+      renderSurface(true);
+      S.edge=edge>=0?map.layout?.links[edge]:null;
+    }
+    refreshPanels(); highlight(); renderInspector();
+    revealSelection();
+    if (key) focusKey(key);
+    $('announce').textContent=current()?loc(current()):S.goal>=0?f.shared.goals[S.goal].goal:
+      map?.layout?.boxes.find(selectedNode)?.name||subject(f);
+    saveHash(true);
+  }
+
+  // Keep the route to a finding distinct from the evidence for its claim.
+  function entryPath(f) {
+    const all=f.evidence.map((e,i)=>({e,i}));
+    return ['span','test_call','callback_call','via_call'].flatMap(role=>all.filter(row=>row.e.role===role &&
+      (role!=='span'||f.kind!=='file')));
+  }
+  function trail(f) {
+    const path=entryPath(f);
+    if (!path.length) return null;
+    const nav=h('nav',{class:'entry-path','aria-label':'Entry path'});
+    path.forEach(({e,i},j)=>{
+      const key='dg-ev-'+i;
+      const label=e.role==='via_call'?e.symbol:loc(e);
+      if (j) nav.append(icon('next',11));
+      nav.append(btn(key,role(e)+' · '+label+' · '+loc(e),()=>select(i,key),
+        [icon(glyph(e),13,'tone'),h('span',{class:'mono ell'},label)],'line',{'data-color':category(e),'aria-pressed':flag(i===S.e)}));
+    });
+    if (path.some(x=>x.e.role!=='span')) {
+      const producer=f.kind==='ordering'?f.evidence.findIndex(e=>e.role==='producer_order'||e.role==='order_check'):-1;
+      const target=producer<0?0:producer;
+      const e=f.evidence[target];
+      nav.append(icon('next',11),btn('route-target','Inspect '+(e.symbol||loc(e)),()=>select(target,'route-target'),e.symbol||loc(e),'mono ell'));
+    }
+    return nav;
+  }
+
+  /* Only typed relations get directed arrows. An assertion cited by a
+     finding need not belong to either caller, so it has its own group. */
+  function graphLayout(f,compact) {
+    const boxes=[], links=[], groups=[];
+    const multi=!!(f.shared||f.knowledge);
+    const w=compact?164:260, gap=compact?64:116, row=compact?(multi?84:66):(multi?98:78);
+    const step=w+gap, width=w*2+gap, space=compact?44:68;
+    let bottom=0;
+    const claimed=new Set(entryPath(f).map(x=>x.i));
+    function add(node, col, y, height=row, size=w) {
+      const box={...node,x:Math.round(col*step+(w-size)/2),y,w:size,h:height,multi:multi||node.key==='finding'};
+      boxes.push(box);
+      bottom=Math.max(bottom,y+height);
+      return box;
+    }
+    function src(i,col,y,override={}) {
+      const e=f.evidence[i];
+      claimed.add(i);
+      return add({key:'ev-'+i,ev:i,label:role(e),name:e.symbol||base(e.path)||role(e),
+        desc:e.symbol?shortLoc(e,compact?19:42):loc(e), tone:category(e), mono:true,
+        ref:e.branch||e.revision, text:e.text, ...override},col,y);
+    }
+    function join(a,b,word,info,options={}) {
+      if (a && b) links.push({a,b,word,info,subtle:false,directed:true,...options});
+    }
+    function pair(list,fn,y) {
+      list.forEach((v,i)=>fn(v,i===list.length-1&&list.length%2?.5:i%2,y+Math.floor(i/2)*(row+(compact?18:24))));
+    }
+    function group(label,items) {
+      if (!items.length) return;
+      const y=bottom+(bottom?(compact?33:52):0);
+      groups.push({label,y});
+      if (compact && items.every(i=>f.evidence[i].role==='assertion')) {
+        items.forEach((i,j)=>{
+          const e=f.evidence[i];
+          claimed.add(i);
+          add({key:'ev-'+i,ev:i,label:role(e),name:e.symbol||role(e),desc:shortLoc(e,22),
+            tone:category(e),mono:true,short:true},.5,y+16+j*39,34,width);
+        });
+      } else pair(items,(i,col,top)=>src(i,col,top),y+(compact?19:24));
+    }
+    const indices=f.evidence.map((_,i)=>i).filter(i=>!claimed.has(i));
+    const ofRole=name=>indices.filter(i=>f.evidence[i].role===name);
+    const byRole=name=>ofRole(name)[0];
+    const def=byRole('candidate_definition');
+    const use=f.kind==='repeat'?[byRole('first_call'),byRole('second_call')]:
+      f.kind==='contrast'?ofRole('alternative_call'):[byRole('call'),byRole('peer_call')];
+    const byName=(a,b)=>join(a,b,'by name','The call names this candidate. Check the runtime binding and arguments before relying on it.',{subtle:true});
+    const at=(name,col,level)=>byRole(name)===undefined?null:src(byRole(name),col,level*(row+space));
+    if (f.kind==='typed_recipients' && ofRole('receiver_field').length===2) {
+      const sites=[byRole('consumer_call'),byRole('peer_call')];
+      const calls=sites.map((i,col)=>Number.isInteger(i)?src(i,col,row+space):null);
+      join(calls[0],calls[1],'compare','Matching input types leave runtime identity and timing open. Trace both calls on one change.',{subtle:true,directed:false});
+      ofRole('receiver_field').forEach((i,col)=>{
+        const field=src(i,col,0);
+        join(field,calls[col],'type','The shared header declares this field. Check the concrete receiver.',{subtle:true,directed:false});
+        const def=indices.find(j=>j>sites[col] && ['target','recipient'].includes(f.evidence[j].role));
+        if (def!==undefined) join(calls[col],src(def,col,2*(row+space)),'possible','The field type, method name and argument count match. Confirm actual dispatch.',{subtle:true});
+      });
+    } else if (f.kind==='dispatch_pair') {
+      const source=at('producer',.5,0);
+      ofRole('producer_call').slice(0,2).forEach((i,col)=>{
+        const read=src(i,col,row+space), use=at(col?'peer_call':'consumer_call',col,2);
+        join(source,read,'read','Check the returned path and its conditions, including any forwarding operation.',{subtle:true});
+        join(read,use,'input','The local variable is an argument to this call. Check identity and intervening effects.');
+      });
+    } else if (f.kind==='runtime_surface') {
+      const origin=at('array_origin',0,0),api=at('api_call',0,1),cfg=at('library_setting',1,1);
+      join(origin,api,'receiver','Trace the array-producing expression and confirm its runtime type.',{subtle:true});
+      join(api,cfg,'check','Check which compiler settings apply. Type coverage and runtime availability require separate tests.',{subtle:true,directed:false});
+    } else if (f.kind==='repeated_order') {
+      const left=at('first_call',0,0),right=at('second_call',1,0),sort=at('ordering',.5,1);
+      join(left,sort,'orders','Trace the direct build on this path.',{subtle:true});
+      join(right,sort,'orders','The helper may also build this order. Check if both reads still see the same state.',{subtle:true});
+      join(sort,at('projection',.5,2),'projects','Compare the complete order, ties and range endpoints.');
+    } else if (f.kind==='ordering_policy') {
+      const a=at('ordering',0,1),b=at('peer_operation',1,1);
+      join(at('materialization',0,0),a,'orders','Inspect the original vector and callback.');
+      join(at('peer_materialization',1,0),b,'orders','Inspect memory retained for keys.');
+      join(a,b,'compare','Count key calls and compare callback effects.',{directed:false,subtle:true});
+      join(a,at('projection',0,2),'yields','Verify the original order.');
+      join(b,at('peer_output',1,2),'yields','Check duplicates and ties.');
+    } else if (f.kind==='rollback') {
+      const a=at('first_write',0,0),g=at('guard',0,1),b=at('second_write',0,2),cleanup=at('cleanup',1,2);
+      join(a,g,'arms','The cleanup guard is constructed after the first append.');
+      join(g,b,'then','Fail this append during a replay.');
+      join(b,cleanup,'unwind','Check whether the guard undoes the first append on failure.',{subtle:true});
+      join(b,at('release',0,3),'success','The successful path releases the guard.');
+    } else if (f.kind==='serial_callback') {
+      const cb=at('callback_invocation',.5,1);
+      join(at('initial_value',0,0),cb,'input','Check the first argument.');
+      join(at('outer_loop',1,0),cb,'calls','The current callback is explicitly invoked and awaited.');
+      join(cb,at('outcome',.5,2),'result','Trace the updated input to the next callback, then to the final result.');
+    } else if (['reuse','repeat','contrast'].includes(f.kind) && use.length===2 && use.every(Number.isInteger) && def!==undefined) {
+      const guards=ofRole('guard');
+      const condition=at('condition',.5,0), forwarding=at('forwarding_call',1,0);
+      const lower=guards.length||condition||forwarding;
+      const input=use.map((i,col)=>{
+        const e=f.evidence[i];
+        const g=guards.find(j=>f.evidence[j].path===e.path && f.evidence[j].symbol===e.symbol);
+        const guard=g!==undefined?src(g,col,0):null;
+        const caller=src(i,col,lower?row+space:0);
+        join(guard,caller,'guards','The cited condition precedes this call in the same function. Test both sides of it before sharing work.');
+        join(condition,caller,'one arm','Only one of the two arms runs for each evaluation of this condition.');
+        if (col===1) join(forwarding,caller,'forwards','This wrapper appears to pass the same arguments along. Confirm the actual binding and effects.',{subtle:true});
+        return caller;
+      });
+      const target=src(def,.5,bottom+space);
+      input.forEach(caller=>byName(caller,target));
+    } else if (f.kind==='ordering' && byRole('target')!==undefined) {
+      const owner=at('target',0,0), early=at('producer_order',1,0)||at('order_check',1,0);
+      const input=at('projection',1,1),append=at('projected_output',0,1),other=at('second_input',1,2),sort=at('ordering',0,2);
+      join(owner,early,'path','Check that the workload reaches this stage.',{subtle:true});
+      join(early,input,'order?','Verify the same collection, order, comparator and mutation history.',{subtle:true});
+      join(input,append,'projects','The appended value uses a value read during this traversal.');
+      join(append||input,sort,'sorts','The result is sorted again. Compare merging the runs directly.');
+      join(other,sort,'adds','Check where this second input must go when the keys tie.');
+    } else if (['selection_pair','representation','receiver_use'].includes(f.kind) && byRole('alternative_definition')!==undefined) {
+      const split=byRole('alternative_definition');
+      const left=at('target',0,0),right=at('alternative_definition',1,0);
+      join(left,right,'compare','Inspect the two implementations independently. The comparison does not establish a call between them.',{directed:false,subtle:true});
+      const levels=[1,1];
+      indices.filter(i=>!claimed.has(i)).forEach(i=>{
+        const col=i<split?0:1;
+        const item=src(i,col,(row+space)*levels[col]++);
+        join(col?right:left,item,'inspect','Check the cited expression, its inputs and the controlling conditions.',{directed:false,subtle:true});
+      });
+    } else if (f.kind==='consumers' && byRole('target')!==undefined) {
+      const left=at('target',0,0),right=at('alternative_definition',1,0);
+      const a=at('producer_call',0,1),b=at('peer_call',1,1);
+      join(left,a,'uses','Inspect the selected expression and its arguments.');
+      join(right,b,'uses','Compare what this consumer needs from the producer.');
+      join(a,b,'compare','The two expressions share a lexical origin. Check dispatch and the result on the same inputs.',{directed:false,subtle:true});
+      const split=byRole('alternative_definition');
+      const origins=ofRole('producer_origin');
+      origins.forEach((i,k)=>{
+        const source=src(i,origins.length===1?.5:k,2*(row+space));
+        if (!k) byName(a,source);
+        if (k || origins.length===1) byName(b,source);
+      });
+      indices.filter(i=>!claimed.has(i)).forEach(i=>{
+        const col=i<split?0:1;
+        join(col?b:a,src(i,col,3*(row+space)),'inspect','Verify this use on the actual path, including any delayed invocation.',{subtle:true});
+      });
+    } else if (f.kind==='alternative' && byRole('target')!==undefined) {
+      const a=at('target',0,0),b=at('alternative_definition',1,0);
+      const x=at('operation',0,1)||at('call',0,1),y=at('peer_operation',1,1)||at('peer_call',1,1);
+      const preparation=at('preparation',1,2);
+      join(preparation,y||b,'prepares','Verify the setup stores the data used by this reader and keeps it fresh.',{subtle:true});
+      join(a,b,'compare','These are candidates for comparison. A similar implementation cannot establish equivalence.',{directed:false,subtle:true});
+      if(byRole('peer_call')!==undefined) {
+        const test=at('guard',.5,2);
+        byName(x,a);byName(y,b);
+        join(test,x,'one arm','Confirm the condition that selects this implementation.');
+        join(test,y,'other arm','Exercise this path with the same input.');
+      } else {
+        join(a,x,'uses','Inspect how this operation uses the dependency.');
+        join(b,y,'uses','Check the peer implementation on the same input.');
+      }
+    } else if (f.kind==='demand' && byRole('target')!==undefined) {
+      const nested=byRole('producer')!==undefined;
+      const owner=at('target',0,0);
+      const caller=at('producer_call',0,1), producer=at('producer',1,1);
+      const work=at('ordering',1,nested?2:0)||at('materialization',1,nested?2:0);
+      const need=at('demand',0,nested?2:1);
+      const peer=at('other_consumer',1,0);
+      join(owner,caller||work,'starts','The selected operation reaches the work shown here.');
+      byName(caller,producer);
+      byName(peer,producer);
+      join(producer,work,'builds','The candidate producer returns the full result.');
+      join(work,need,'consumed','Check how much output is needed and whether producing the rest has observable effects.');
+    } else if (['scan','batch','rebuild','area','amplification','selection','drain','overlap'].includes(f.kind) && byRole('target')!==undefined) {
+      const owner=at('target',0,0),outer=at('outer_loop',1,0);
+      const stage=at('front_removal',1,1)||at('overlap',1,1)||at('skip',1,1)||at('wait',1,1)||at('search',1,1)||at('construction',1,1)||at('inner_loop',1,1)||at('per_item',1,1);
+      const key=at('key_match',0,1);
+      const sort=at('repeated_order',0,1);
+      join(sort,stage,'precedes','The loop sorts the same sequence before removing an item. Check tie order.');
+      const kept=byRole('skip')!==undefined?at('per_item',0,1):null;
+      const target=at('candidate_definition',0,1), inner=at('dependency_loop',0,2);
+      join(owner,outer,'iterates','Trace the loop in the representative workload.');
+      join(outer,stage,'per item','Check actual counts. A loop can be tiny or exit early.');
+      join(stage,key,'compares','The comparison uses both inputs. Check equality, duplicates and order.');
+      join(stage,kept,'retains','Measure how many items reach the operation after the guard.');
+      byName(stage,target);
+      join(target,inner,'visits','Check whether different calls visit the same data.');
+      const peer=at('alternative_definition',1,2);
+      join(target||stage,peer,'compare','Check how this implementation handles duplicates, errors, changes and ordering.',{directed:false,subtle:true});
+      join(at('preparation',1,3),peer,'prepares','Inspect initialization, invalidation and setup cost.',{subtle:true});
+    } else if (f.kind==='route' && byRole('target')!==undefined) {
+      const owner=at('target',0,0),start=at('entry_call',1,0);
+      const mid=at('intermediate_call',1,1),last=at('candidate_definition',1,2);
+      const condition=at('guard',0,1);
+      join(owner,start,'calls','The selected operation contains this call.');
+      if(mid){byName(start,mid);byName(mid,last);}else byName(start,last);
+      join(condition,mid,'guards','Trace both outcomes of this condition.');
+    } else if (f.kind==='bypass' && byRole('target')!==undefined) {
+      const caller=at('caller',0,0), owner=at('target',0,1);
+      const forward=at('forward',0,2), direct=at('direct_call',1,2), impl=at('candidate_definition',1,1);
+      byName(caller,owner);
+      join(owner,forward,'forwards','The entire body returns a single call with the same argument.');
+      byName(forward,impl);
+      byName(direct,impl);
+    } else if (f.kind==='opportunity' && byRole('target')!==undefined) {
+      const routes=ofRole('entry_call');
+      const depth=routes.slice(0,2).some(i=>f.evidence[i+1]?.role==='intermediate_call')?2:1;
+      const target=at('target',.5,depth);
+      const col=routes.length>2?1:.5;
+      const policy=at('decision',col,depth+1)||at('outer_loop',col,depth+1);
+      join(target,policy,byRole('decision')===undefined?'iterates':'defaults','Check how the operation treats its inputs.');
+      routes.forEach((idx,j)=>{
+        const e=f.evidence[idx], goal=f.affected.find(a=>a.entry.path===e.path && a.entry.symbol===e.symbol);
+        const col=j%2, dir=j<2?-1:1;
+        const hop=f.evidence[idx+1]?.role==='intermediate_call';
+        const y=(depth+dir)*(row+space);
+        const mid=hop?src(idx+1,col,y):null;
+        const entry=src(idx,col,y+(hop?dir*(row+space):0),goal?{name:goal.goal,label:e.symbol,mono:false,tone:'test'}:{});
+        byName(entry,mid||target);
+        if (mid) byName(mid,target);
+      });
+      group('Scaling evidence',indices.filter(i=>!claimed.has(i)));
+    } else if (f.kind==='boundary' && byRole('decision')!==undefined) {
+      const entry=at('entry_call',.5,0);
+      const owner=at('target',.5,entry?1:0);
+      const source=at('producer_call',0,1), sink=at('consumer_call',1,1);
+      const producer=at('producer',0,2), adapter=at('consumer',1,2);
+      const decision=at('decision',adapter?1:.5,adapter?3:entry?2:1);
+      byName(entry,owner);
+      join(owner,source,'reads','Inspect what the producer returns before the next conversion.');
+      join(source,sink,'result','The producer result is the input to this adapter.');
+      byName(source,producer);
+      byName(sink,adapter);
+      join(adapter||owner,decision,'defaults','Test whether the fallback loses information the caller needs.');
+    } else if ((f.kind==='growth' && byRole('demand')!==undefined) ||
+               (f.kind==='probe' && byRole('per_item_definition')!==undefined)) {
+      const owner=at('target',0,0),outer=at('outer_loop',1,0);
+      const call=at('per_item_call',1,1),helper=at('per_item_definition',0,1);
+      const inner=at('key_match',0,2)||at('batch_call',0,2);
+      const use=at('demand',1,2)||at('candidate_definition',1,2);
+      join(owner,outer,'visits','Check how many items reach the caller on a representative case.');
+      join(outer,call,'per item','Verify the iterator, binding and actual number of invocations.');
+      byName(call,helper);
+      join(helper,inner,'uses','Check the item argument and the independently supplied input.');
+      if(byRole('demand')!==undefined)
+        join(inner,use,'tests','Check the full predicate, duplicate keys and whether the caller tests for absence.');
+      else byName(inner,use);
+    } else if (f.kind==='growth' && byRole('target')!==undefined) {
+      const owner=at('target',0,0), outer=at('outer_loop',1,0);
+      const call=at('per_item_call',1,1), helper=at('per_item_definition',0,1);
+      const level=helper?2:1;
+      const scan=at('membership',helper?0:1,level)||at('inner_loop',helper?0:1,level);
+      const effect=at('append',helper?1:0,level)||at('key_match',helper?1:0,level);
+      join(outer,call,'per item','The loop passes its item and a separate collection.');
+      byName(call,helper);
+      join(owner,outer,'iterates','This loop belongs to the selected function. Verify that the workload reaches it.');
+      join(helper||outer,scan,helper?'checks':'per item','Count comparisons as the input grows. Early exits or indexed membership may make this cheap.');
+      if (byRole('append')!==undefined)
+        join(scan,effect,'on miss','The same collection can grow before the next membership test. Check append order and memory.');
+      else
+        join(scan,effect,'compares','The condition uses one key from each loop. Check repeated keys and effect order.');
+      group('Compare time',ofRole('competing_call'));
+    } else if (f.kind==='interaction' && byRole('target')!==undefined) {
+      const owner=at('target',.5,0);
+      const flags=indices.filter(i=>/^when_/.test(f.evidence[i].role));
+      flags.slice(0,2).forEach((i,col)=>{
+        const flag=src(i,col,row+space);
+        const example=at(col?'second_example':'first_example',col,2);
+        join(owner,flag,'checks','This condition refers to a parameter of the selected operation.');
+        join(flag,example,'example','The test supplies a value that selects this condition separately. Check if the combined state is reachable.',{directed:false});
+      });
+    } else if (f.kind==='probe' && byRole('target')!==undefined) {
+      const owner=at('target',0,0);
+      const boundary=at('boundary_call',1,0)||at('batch_call',1,0)||at('avoidable_call',1,0), loop=at('loop',0,1);
+      const operation=at('materialization',boundary?0:1,boundary?1:0);
+      const endpoint=at('candidate_definition',1,1);
+      const dep=at('dependency_loop',1,1)||at('dependency_guard',1,1);
+      const exit=at('later_guard',0,1);
+      join(owner,boundary||operation,'calls','The named operation is called here. The source alone cannot establish its run time.');
+      join(boundary,loop,'inside loop','The cited call is inside this loop. Check the actual number of iterations and distinct inputs.',{ev:loop?.ev});
+      join(boundary,exit,'before exit','The later guard may need the result. Check both outcomes before moving the call.',{ev:exit?.ev});
+      byName(boundary||operation,endpoint);
+      if (boundary && operation) join(endpoint,operation,'contains','This candidate reads or builds a collection. Check which elements the caller actually consumes.');
+      join(boundary,dep,'candidate','Follow this possible definition to the cited control flow. Verify the binding before using run-time measurements.',{subtle:true});
+    } else if (f.kind==='branch' && f.evidence.length>1) {
+      const branch=src(0,0,0);
+      const other=at('current_definition',1,0)||at('file',1,0)||at('occurrence',1,0);
+      join(branch,other,'compare','This location belongs to another revision. Compare behavior and dependencies before reusing it.',{subtle:true,directed:false});
+      join(branch,at('branch_assertion',0,1),'assertion','This assertion was reported in the branch test. No test result is implied.');
+    } else if ((f.kind==='lookup'||f.kind==='diagnostic') && f.evidence.length>1) {
+      const caller=at('possible_caller',0,0);
+      const primary=src(0,0,caller?row+space:0);
+      if (f.kind==='lookup') byName(caller,primary);
+      else join(caller,primary,'possible caller','The caller names the function containing this literal. Confirm the actual error path.',{subtle:true});
+      const other=at('ambiguous_definition',1,caller?1:0)||at('other_literal',1,caller?1:0);
+      join(primary,other,'also found','The same name or literal appears in a separate location. Check which path is active.',{directed:false,subtle:true});
+      const control=at('condition',0,caller?2:1)||at('nearby_condition',0,caller?2:1);
+      join(primary,control,'condition','Inspect the cited condition in the same operation. Its presence does not prove a failing path.',{directed:false});
+    } else if (f.kind==='shared' && f.shared?.goals.length && f.evidence.length) {
+      const data=f.shared;
+      const root=src(0,.5,0,{name:data.premise||f.evidence[0].symbol||base(f.evidence[0].path),
+        label:!data.explicit?'Matching reports':data.changed?'Changed premise':'Shared premise'});
+      const goals=data.goals;
+      const onlyPair=goals.length<=2;
+      if (onlyPair) {
+        goals.forEach((g,i)=>{
+          const col=goals.length===1?.5:i;
+          const node=add({key:'g-'+i,goal:i,label:'Goal',name:g.goal,tone:'test'},col,row+space);
+          join(node,root,data.explicit?'depends on':'also cites',data.explicit?
+            'The goal explicitly cites this premise at the same recorded source and revision.':
+            'The reports name the same blocker and input. A dependency has not been established.',
+            {subtle:!data.explicit,directed:data.explicit});
+          if (g.checks.length) {
+            // check_changed is an aggregate. Use the individual citation to
+            // avoid labelling an unchanged sibling as changed.
+            const chosen=S.goal===i && S.extra==='check'?S.check:
+              Math.max(0,g.checks.findIndex(c=>c.role==='changed_check'));
+            const c=g.checks[chosen], changed=c.role==='changed_check';
+            const position=g.checks.length>1?' '+(chosen+1)+'/'+g.checks.length:'';
+            const check=add({key:'check-'+i,goal:i,check:true,checkIndex:chosen,name:c.symbol||base(c.path),
+              label:(changed?'Changed check':'Check')+position,desc:shortLoc(c,compact?19:42),
+              tone:changed?'change':'call',mono:true},col,2*(row+space));
+            join(node,check,'checked by',g.check,{directed:true});
+          }
+        });
+      } else {
+        const y=bottom+space;
+        goals.forEach((g,i)=>{
+          const node=add({key:'g-'+i,goal:i,label:'Goal',name:g.goal,tone:'test'},i%2,
+            y+Math.floor(i/2)*(row+24));
+          join(node,root,data.explicit?'depends on':'also cites',g.reason||f.objection,{spine:true,directed:data.explicit,subtle:!data.explicit});
+        });
+      }
+    } else if (f.knowledge && arr(f.knowledge.relations).length) {
+      const k=f.knowledge;
+      const rels=arr(k.relations).slice(0,24).map(obj);
+      const nodes=new Map();
+      const slots={
+        intent:[0,0,'Intent',obj(k.intent).outcome,'test'],
+        architecture:[1,0,'Architecture',obj(k.architecture).structure,'call'],
+        behavior:[1,1,'Behavior',obj(k.behavior).operation,'type'],
+        reasoning:[0,1,'Reasoning',obj(k.reasoning).decision||obj(k.reasoning).why||obj(k.reasoning).blocker,'guard'],
+        premise:[0,2,'Premise',obj(obj(k.reasoning).premise).id,'guard']
+      };
+      const checks=rels.filter(r=>r.kind==='checked_by');
+      function part(n,relation) {
+        n=obj(n);
+        const kind=txt(n.kind,32), ident=kind+'/'+txt(n.id,128);
+        if (nodes.has(ident)) return nodes.get(ident);
+        let args;
+        if (kind==='check') args=[1,2,'Check',null,'test'];
+        else if (has(slots,kind)) args=slots[kind]; else return null;
+        const [col,level,type,text,tone]=args;
+        const v=kind==='premise'?obj(obj(k.reasoning).premise):obj(k[kind]);
+        const bound=kind==='premise'?obj(v.evidence):obj(arr(v.evidence)[0]);
+        const idx=kind==='check'?arr(relation.evidence_indices)[0]:
+          f.evidence.findIndex(e=>e.path===bound.path && e.line===bound.line && e.role===bound.role);
+        const e=Number.isInteger(idx)?f.evidence[idx]:null;
+        const state=txt(kind==='check'?relation.state:v.state,32);
+        const change=state==='changed'||state==='unresolved';
+        const name=txt(text,320)||e?.symbol||base(e?.path||'')||type;
+        const node=add({key:e&&!claimed.has(idx)?'ev-'+idx:'part-'+kind,ev:e?idx:null,part:kind,
+          label:type,name,desc:e?shortLoc(e,compact?19:40):'',tone:change?'change':tone,change,
+          mono:kind==='check'||kind==='premise',tag:state && state!=='unknown'?state:''},col,level*(row+space));
+        if (e) claimed.add(idx);
+        nodes.set(ident,node);
+        return node;
+      }
+      rels.forEach(r=>{
+        const a=part(r.from,r);
+        if (r.kind==='checked_by' && checks.length>1) return;
+        const b=part(r.to,r), word=txt(r.kind,40).replace(/_/g,' ');
+        const source=arr(r.evidence_indices).find(i=>Number.isInteger(i)&&f.evidence[i]);
+        join(a,b,word,'Reported relationship. Supporting input is '+(txt(r.state,24)||'unknown')+'.',
+          {ev:source,change:r.state==='changed'||r.state==='unresolved'});
+      });
+      if (checks.length>1) {
+        // Parallel checks share a subject. Stacking their arrows through
+        // each other would make one check appear dependent on the next.
+        const targets=checks.flatMap(r=>arr(r.evidence_indices))
+          .filter(i=>Number.isInteger(i)&&f.evidence[i]&&!claimed.has(i));
+        group('Checks for '+txt(obj(checks[0].from).kind,24),[...new Set(targets)]);
+      }
+    } else if (indices.length===1) {
+      src(indices[0],.5,0);
+    } else if (f.evidence.length) {
+      const head=add({key:'finding',label:title(f),name:f.summary||subject(f),tone:'type'},.5,0,row,compact?w+70:w+92);
+      indices.forEach((i)=>{
+        const e=f.evidence[i];
+        const node=src(i,i%2,row+space+Math.floor(i/2)*(row+(compact?17:24)));
+        join(head,node,e.text?'text':e.branch?'revision':'cites',
+          e.text?'This is a text location. Its execution and binding are unknown.':
+          e.branch?'This reference comes from a different revision. Check compatibility in isolation.':
+          'The finding cites this location. Its role is '+role(e).toLowerCase()+'.',
+          {spine:true,subtle:!!(e.branch||e.revision),text:e.text,directed:false});
+      });
+    }
+    group('Other locations',indices.filter(i=>!claimed.has(i)&&f.evidence[i].role!=='assertion'));
+    group('Cited assertions',indices.filter(i=>!claimed.has(i)&&f.evidence[i].role==='assertion'));
+    return {boxes,links,groups,width,height:bottom};
+  }
+
+  /* Lay out once per viewport. Selection, search and trace only change
+     ink. Zoom around the pointer and keep the camera on retained records. */
+  let map=null;
+  function drawLink(link,i,layout,svg,plane) {
+    const {a,b}=link;
+    const mid=n=>n.x+n.w/2, cy=n=>n.y+n.h/2;
+    const rail=layout.width/2;
+    let p,x,y,marker=true;
+    if (link.spine) {
+      const top=a.x===b.x ? a : mid(a)===rail?a:b, item=top===a?b:a;
+      const end=mid(item)<rail?item.x+item.w:item.x;
+      p=[[rail,top.y+top.h],[rail,cy(item)],[end,cy(item)]];
+      if (top===b) p.reverse();
+      x=(rail+end)/2; y=cy(item);
+      marker=false;
+    } else if (cy(a)===cy(b)) {
+      const right=a.x<b.x;
+      p=[[a.x+(right?a.w:0),cy(a)],[b.x+(right?0:b.w),cy(b)]];
+      x=(p[0][0]+p[1][0])/2+(right?-3:3); y=cy(a);
+    } else {
+      const down=a.y<b.y;
+      const wide=Math.abs(mid(a)-mid(b))>a.w*.85;
+      const port=(n,peer)=>mid(n)+(mid(n)===rail?Math.sign(mid(peer)-mid(n))*28:0);
+      const from=port(a,b), to=port(b,a);
+      const start=a.y+(down?a.h:0),end=b.y+(down?0:b.h),turn=(start+end)/2;
+      if (wide) {
+        const out=a.x<b.x?1:-1;
+        p=[[mid(a)+out*a.w/2,cy(a)],[rail,cy(a)],[rail,cy(b)],[mid(b)-out*b.w/2,cy(b)]];
+        x=rail; y=turn;
+        if (b.y===0) {
+          const entry=mid(b)-out*b.w*.33, bend=end+(start-end)*.26;
+          p=[[mid(a)+out*a.w/2,cy(a)],[rail,cy(a)],[rail,bend],[entry,bend],[entry,end]];
+          y=layout.width<500?turn+6:(bend+cy(a))/2;
+        } else {
+          const departure=mid(a)+out*a.w*.32;
+          p=[[departure,start],[departure,turn],[rail,turn],[rail,cy(b)],[mid(b)-out*b.w/2,cy(b)]];
+          y=layout.width<500?turn:(turn+cy(b))/2;
+        }
+      } else {
+        p=from===to?[[from,start],[to,end]]:[[from,start],[from,turn],[to,turn],[to,end]];
+        x=(from+to)/2;
+        y=turn;
+      }
+    }
+    // Round right angles without bending the endpoint into the node.
+    const near=(point,next,dist)=>{
+      const len=Math.hypot(next[0]-point[0],next[1]-point[1])||1;
+      const t=Math.min(dist,len/2)/len;
+      return [point[0]+(next[0]-point[0])*t,point[1]+(next[1]-point[1])*t];
+    };
+    let d='M'+p[0];
+    for (let j=1;j<p.length-1;j++) {
+      d+=' L'+near(p[j],p[j-1],7)+' Q'+p[j]+' '+near(p[j],p[j+1],7);
+    }
+    const end=p[p.length-1],prev=p[p.length-2];
+    d+=' L'+end;
+    const desc=link.a.name+' '+link.word+' '+link.b.name;
+    const activate=()=>inspectEdge(i);
+    const path=s('path',{d,class:'wire '+(link.text?'text':link.subtle?'subtle':'')});
+    const wire=s('g',null,path);
+    if (link.directed && marker) {
+      const deg=180*Math.atan2(end[1]-prev[1],end[0]-prev[0])/Math.PI;
+      wire.append(s('path',{class:'wire',d:'M-7 -3.5L-1 0L-7 3.5',transform:'translate('+end+') rotate('+deg+')'}));
+    }
+    const hit=s('path',{d,stroke:'transparent','stroke-width':14,cursor:'pointer',on:{click:activate}},s('title',null,desc));
+    svg.append(wire,hit);
+    const caption = btn('edge-'+i,desc,activate,link.word,'edge'+(link.change?' changed':''));
+    caption.style.left=x+'px'; caption.style.top=y+'px';
+    if (link.spine) {
+      caption.classList.add('dot-link');
+      caption.textContent='';
+    }
+    if (layout.width<500 && a.y===b.y) caption.classList.add('tight');
+    plane.append(caption);
+    link.button=caption; link.wire=wire;
+  }
+  function inspectEdge(i) {
+    const link=map?.layout.links[i];
+    if (!link) return;
+    const n=link.a.goal!==undefined?link.a:link.b;
+    if (n.goal!==undefined) {
+      selectGoal(n.goal,null,link.b.checkIndex,link);
+    } else {
+      const ev = link.ev ?? (link.b.ev===undefined?link.a.ev:link.b.ev);
+      if (Number.isInteger(ev)) select(ev,null,link);
+      else { S.edge=link; selectInPlace(); }
+    }
+  }
+  function makeNode(node) {
+    const f=finding(), ev=f.evidence[node.ev];
+    const title=[node.label,node.name,ev?loc(ev):node.desc,node.ref,node.tag].filter(Boolean).join(' · ');
+    const key='dg-'+node.key;
+    const button=btn(key,title,()=>{
+      if (Number.isInteger(node.goal)) selectGoal(node.goal,key,node.checkIndex);
+      else if (node.key==='ev-'+node.ev) select(node.ev,key);
+      else {
+        S.edge=null; S.goal=-1; S.extra=node.key;
+        selectInPlace(key);
+      }
+    },[h('span',{class:'line type'},h('i',{'aria-hidden':'true'}),h('span',{class:'ell','data-state':node.tag},node.label),
+        node.ref||node.tag?h('span',{class:'ref ell'},node.ref||node.tag):null),
+      h('span',{class:'lines '+(node.mono?'symbol':'phrase')},node.mono?breakName(node.name):node.name),
+      node.desc?h('span',{class:'sub'},node.desc):null],
+      'node'+(node.multi?' multiline':'')+(node.short?' short-row':''),{'data-color':node.tone,'data-part':node.part,'data-text':!!node.text,'data-revision':!!node.ref,'data-change':!!node.change});
+    Object.assign(button.style,{left:node.x+'px',top:node.y+'px',width:node.w+'px',height:node.h+'px'});
+    node.button=button;
+    return button;
+  }
+  function showGraph(restore) {
+    const f=finding();
+    const graph=h('figure',{class:'diagram',tabindex:'0','aria-label':'Evidence graph. Use arrow keys to pan, plus or minus to zoom, and 0 to fit.'});
+    const plane=h('div',{class:'plane'}); graph.append(plane);
+    const svg=s('svg',{class:'wires','aria-hidden':'true'});
+    const caption=h('div',{class:'graph-caption'},h('div',{class:'line'},
+      h('b',null,title(f)),icon('next',11),h('span',{class:'ell',title:subject(f)},subject(f))),
+      h('span',{class:'secondary'},plural(f.evidence.length,'location')));
+    const legend=h('div',{class:'legend'});
+    surface.replaceChildren(...[caption,trail(f),graph,legend].filter(Boolean));
+    map={graph,plane,scale:1,x:0,y:0,auto:true,layout:null};
+    function redraw() {
+      const w=graph.clientWidth,hg=graph.clientHeight;
+      if (!w||!hg) return;
+      const compact=w<490 || (w<600 && hg<500);
+      if (!map.layout || map.compact!==compact) {
+        const edge=map.layout?.links.indexOf(S.edge);
+        const layout=graphLayout(f,compact);
+        if (edge>=0) S.edge=layout.links[edge]||null;
+        map.layout=layout; map.compact=compact;
+        plane.classList.toggle('compact',compact);
+        Object.assign(plane.style,{width:layout.width+'px',height:layout.height+'px'});
+        svg.setAttribute('width',layout.width); svg.setAttribute('height',layout.height);
+        svg.replaceChildren(); plane.replaceChildren(svg);
+        layout.links.forEach((edge,i)=>drawLink(edge,i,layout,svg,plane));
+        layout.groups.forEach(g=>{
+          const el=h('div',{class:'cluster'},h('span',null,g.label));
+          Object.assign(el.style,{top:g.y+'px',left:'0',width:layout.width+'px'}); plane.append(el);
+        });
+        layout.boxes.forEach(node=>plane.append(makeNode(node)));
+        const key=(style,name)=>h('span',{class:'line'},h('i',{class:style}),name);
+        const legendItems=[];
+        if (layout.links.some(l=>!(l.text||l.subtle))) legendItems.push(key('',f.knowledge||f.shared?'Reported relationship':f.kind==='reuse'?'Local guard':'Source evidence'));
+        if (layout.links.some(l=>l.subtle)) legendItems.push(key('subtle',f.kind==='branch'?'Other revision':f.shared?'Matching report':f.kind==='diagnostic'?'Possible link':'Name match'));
+        if (layout.links.some(l=>l.text)) legendItems.push(key('text','Text only'));
+        legend.replaceChildren(...legendItems); legend.hidden=!legendItems.length;
+        highlight();
+      }
+      if (restore && !restore.auto && restore.compact===map.compact) {
+        map.scale=restore.scale; map.x=restore.x; map.y=restore.y; map.auto=false;
+      }
+      restore=null;
+      if (map.auto) fit();
+      else { paint(); revealSelection(); }
+    }
+    redraw(); bindCamera(graph);
+    const observer = new ResizeObserver(()=>{if(map?.graph===graph)redraw();});
+    observer.observe(graph);
+    map.observer=observer;
+  }
+
+  function highlight() {
+    if (!map?.layout) return;
+    const {boxes,links}=map.layout;
+    const path=entryPath(finding());
+    path.forEach(({i})=>byKey('dg-ev-'+i)?.setAttribute('aria-pressed',flag(i===S.e&&ownsSource())));
+    const inspectingPath=path.some(({i})=>i===S.e&&ownsSource());
+    const near=new Set(boxes.filter(selectedNode));
+    const route=new Set();
+    if (S.trace && !S.edge) {
+      // Walk each direction independently. Reversing direction at a
+      // shared callee would include unrelated sibling callers.
+      function walk(from,to) {
+        const seen=new Set(boxes.filter(selectedNode));
+        for (const n of seen) for (const link of links) {
+          if (link.directed && link[from]===n) {
+            seen.add(link[to]); route.add(link);
+          }
+        }
+      }
+      walk('a','b'); walk('b','a');
+    }
+    for (const link of links) {
+      const hot=S.edge ? link===S.edge : selectedNode(link.a)||selectedNode(link.b)||route.has(link);
+      if (hot) {near.add(link.a);near.add(link.b);}
+      link.wire.classList.toggle('dim',S.trace&&!hot&&!inspectingPath);
+      link.button.classList.toggle('dim',S.trace&&!hot&&!inspectingPath);
+      link.button.classList.toggle('hot',hot);
+      link.wire.querySelectorAll('path').forEach(w=>w.classList.toggle('hot',hot));
+    }
+    boxes.forEach(n=>{
+      n.button.setAttribute('aria-pressed',flag(selectedNode(n)));
+      n.button.classList.toggle('dim',S.trace&&!near.has(n)&&!inspectingPath);
+    });
+  }
+  function paint() {
+    if (!map?.layout) return;
+    const m=map, el=m.graph, w=m.layout.width*m.scale, hg=m.layout.height*m.scale;
+    const mx=Math.min(w/2,70),my=Math.min(hg/2,55);
+    m.x=limit(m.x,mx-w,el.clientWidth-mx); m.y=limit(m.y,my-hg,el.clientHeight-my);
+    m.plane.style.transform='translate('+Math.round(m.x)+'px,'+Math.round(m.y)+'px) scale('+m.scale+')';
+    const label=byKey('zoom-reset');
+    if (label) label.textContent=Math.round(m.scale*100)+'%';
+  }
+  function fit() {
+    if (!map?.layout) return;
+    const {graph,layout}=map, pad=map.compact?20:36;
+    const w=graph.clientWidth, ht=graph.clientHeight;
+    map.scale=limit(Math.min((w-pad)/layout.width,(ht-pad)/Math.max(layout.height,1)),.36,1);
+    map.x=(w-layout.width*map.scale)/2;
+    map.y=(ht-layout.height*map.scale)/2;
+    map.auto=true;
+    paint();
+  }
+  function zoom(factor,x,y) {
+    if (!map) return;
+    x??=map.graph.clientWidth/2; y??=map.graph.clientHeight/2;
+    const scale=limit(map.scale*factor,.25,2.6);
+    map.x=x-(x-map.x)*scale/map.scale; map.y=y-(y-map.y)*scale/map.scale;
+    map.auto=false; map.scale=scale; paint();
+  }
+  function revealSelection() {
+    if (!map?.layout || map.auto) return;
+    const n=map.layout.boxes.find(b=>b.button.getAttribute('aria-pressed')==='true');
+    if (!n) return;
+    const w=map.graph.clientWidth,hg=map.graph.clientHeight,x=n.x*map.scale+map.x,y=n.y*map.scale+map.y;
+    if (x<0 || y<0 || x+n.w*map.scale>w || y+n.h*map.scale>hg) {
+      map.x=w/2-(n.x+n.w/2)*map.scale; map.y=hg/2-(n.y+n.h/2)*map.scale; paint();
+    }
+  }
+  function bindCamera(el) {
+    const points=new Map();
+    let moved=false;
+    function coords() {
+      const b=el.getBoundingClientRect(), [a,c]=Array.from(points.values());
+      return {x:(a.x+(c||a).x)/2-b.x, y:(a.y+(c||a).y)/2-b.y,
+        dist:c?Math.hypot(a.x-c.x,a.y-c.y):0};
+    }
+    el.addEventListener('pointerdown',ev=>{
+      if (ev.button!==0) return;
+      if (!points.size) moved=false;
+      points.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});
+      if (points.size>1) moved=true;
+    });
+    el.addEventListener('pointermove',ev=>{
+      if (!points.has(ev.pointerId)) return;
+      const before=coords(), prev=points.get(ev.pointerId);
+      if (!moved && Math.hypot(ev.clientX-prev.x,ev.clientY-prev.y)<4) return;
+      moved=true;
+      el.setPointerCapture(ev.pointerId);
+      el.classList.add('dragging');
+      points.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});
+      const after=coords();
+      map.x+=after.x-before.x; map.y+=after.y-before.y; map.auto=false;
+      if (before.dist && after.dist) zoom(after.dist/before.dist,after.x,after.y);
+      else paint();
+    });
+    function release(ev) {
+      points.delete(ev.pointerId);
+      if (!points.size) el.classList.remove('dragging');
+    }
+    for (const t of ['pointerup','pointercancel','lostpointercapture']) el.addEventListener(t,release);
+    el.addEventListener('pointerleave',ev=>{if(!el.hasPointerCapture(ev.pointerId)) release(ev);});
+    el.addEventListener('click',ev=>{
+      if (moved&&ev.detail) {ev.preventDefault();ev.stopImmediatePropagation();moved=false;}
+    },true);
+    el.addEventListener('wheel',ev=>{
+      ev.preventDefault();
+      const r=el.getBoundingClientRect();
+      zoom(Math.exp(-limit(ev.deltaY*(ev.deltaMode===1?16:1),-140,140)*.0017),ev.clientX-r.x,ev.clientY-r.y);
+    },{passive:false});
+    el.addEventListener('keydown',ev=>{
+      if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(ev.key)) return;
+      ev.preventDefault(); map.auto=false;
+      map.x+=ev.key==='ArrowLeft'?42:ev.key==='ArrowRight'?-42:0;
+      map.y+=ev.key==='ArrowUp'?42:ev.key==='ArrowDown'?-42:0;
+      paint();
+    });
+  }
+
+  function sourceButton(e,i) {
+    const k='near-'+i;
+    return btn(k,role(e)+' · '+loc(e),()=>select(i),[icon(glyph(e),14),role(e),h('span',{class:'mono'},shortLoc(e,27))],
+      '',{'data-color':category(e)});
+  }
+  function origin(f) {
+    const e=current();
+    if (!e) return null;
+    const basis=e.text?'Text only':e.basis==='syntax'?'Syntax':cap(e.basis)||'Unknown basis';
+    const copied=h('span',{class:'copy-status',role:'status'});
+    const path=h('span',{class:'mono'},loc(e));
+    const copy=keyButton('copy',e.branch?'Copy branch location':'Copy source anchor',async()=>{
+      const value=e.branch?loc(e)+' · '+e.branch+' '+(e.revision||''):anchor(e);
+      try {
+        await navigator.clipboard.writeText(value); copied.textContent='Copied';
+        copy.replaceChildren(icon('ok',14));
+      } catch (_) {
+        path.textContent=value;
+        const range=document.createRange(); range.selectNodeContents(path);
+        window.getSelection().removeAllRanges(); window.getSelection().addRange(range);
+        copied.textContent='Text selected';
+      }
+    },'copy');
+    const meta=h('dl',{class:'info'},
+      field('Role',e.role,true),field('Lines',lines(e)),e.column?field('Column',String(e.column)):null,
+      field('Basis',e.basis),field('Branch',e.branch,true),field('Revision',e.revision,true),
+      field('BLAKE3',e.digest,true),field('Snapshot',rep().snapshot,true),
+      field('Finding',f.id,true),field('Record',f.recordId,true));
+    const near=f.evidence.map((x,i)=>({x,i})).filter(({x,i})=>i!==S.e && e.symbol && x.symbol===e.symbol &&
+      e.path===x.path && e.revision===x.revision);
+    return h('section',{class:'origin','aria-label':'Evidence origin','data-color':category(e)},
+      h('div',{class:'line type'},icon(glyph(e),15),role(e),spacer(),h('span',{class:'small'},basis)),
+      e.symbol?h('h3',null,breakName(e.symbol)):null,
+      h('div',{class:'line at'},path,copy,keyButton('source-details','Source details',()=>modal('Source details',meta),'info'),copied),
+      e.revision||e.branch?h('div',{class:'branch'},icon('branch',13),' ',e.branch||'Recorded revision',' ',e.revision?.slice(0,12)):null,
+      e.text && f.kind!=='text'&&!f.knowledge&&!f.shared?h('p',{class:'small'},'Only the location is confirmed. A binding has not been verified.'):null,
+      near.length?h('div',{class:'nearby'},near.map(({x,i})=>sourceButton(x,i))):null);
+  }
+  // Inline symbol jumps use complete reported names. Never interpret prose as markup.
+  function prose(value, f) {
+    const out=h('p',{class:'prose'});
+    const names=new Map();
+    f.evidence.forEach((e,i)=>{
+      if (e.symbol && e.symbol.length>=3 && !names.has(e.symbol)) names.set(e.symbol,i);
+    });
+    if (!names.size) {out.textContent=value;return out;}
+    const tokens=Array.from(names.keys()).sort((a,b)=>b.length-a.length);
+    let start=0, next=0, steps=0;
+    while (next<value.length && steps++<128) {
+      let pos=value.length, name;
+      for (const word of tokens) {
+        const i=value.indexOf(word,next);
+        if (i>=0 && i<pos) {pos=i;name=word;}
+      }
+      if (!name) break;
+      next=pos+name.length;
+      if (/\w/.test(value[pos-1]||'')||/\w/.test(value[next]||'')) continue;
+      const i=names.get(name);
+      out.append(value.slice(start,pos),btn(null,name+' · '+loc(f.evidence[i]),()=>select(i),name,''));
+      start=next;
+    }
+    out.append(value.slice(start));
+    return out;
+  }
+  function narrative(f,active) {
+    const piece=(cls,glyph,label,value)=>value?[
+      h('h4',{class:'line '+cls,tabindex:-1,'data-check':cls==='check'},icon(glyph,14),label),prose(value,f)]:null;
+    const props={class:'report',id:'finding-detail','aria-label':'Finding'};
+    if (f.knowledge) {
+      const r=obj(f.knowledge.reasoning), intent=obj(f.knowledge.intent);
+      const constraints=[active==='reasoning'?null:r.blocker,r.caveat].map(v=>txt(v,512)).filter(Boolean);
+      const preserve=intent.state==='changed'?'Reconfirm':'Preserve';
+      return h('section',props,
+        piece('guarantee','lock',preserve,active==='intent'?null:txt(intent.must_hold,512)),
+        piece('risk','guard','Constraint',constraints.join(' ')),
+        piece('alternative','branch','Alternative',txt(r.alternative,512)),
+        piece('check','test','Check',f.check),
+        disclose('Original finding',[f.summary,f.alternative,f.objection,f.check].filter(Boolean).map(value=>prose(value,f))));
+    }
+    return h('section',props,
+      h('h3',null,title(f),f.standing&&f.kind!=='probe'?h('small',null,cap(f.standing)):null),
+      f.summary?prose(f.summary,f):null,
+      rep().scan?.evidence.length?experimentPanel(rep()):
+        rep().scan&&!['lookup','file'].includes(f.kind)?piece('guarantee','aim','Whole operation',rep().scan.check):null,
+      piece('risk','guard','Constraint',f.objection),
+      piece('alternative','branch',f.kind==='probe'?'Investigate':'Approach',f.alternative),
+      piece('check','test','Check',f.kind==='shared'&&f.shared?null:f.check),
+      f.affected.length?h('h4',{class:'line'},icon('aim',14),'Independent checks'):null,
+      f.affected.map(a=>disclose(a.goal,[
+        h('p',null,a.reason),a.guard&&a.guard!==a.check?h('p',null,h('small',null,'Guarantee '),a.guard):null,
+        a.prior?h('p',null,h('small',null,'Prior option '),a.prior):null,
+        a.risk?h('p',null,h('small',null,'Risk '),a.risk):null,
+        a.retry?h('p',null,h('small',null,'Retry if '),a.retry):null,
+        h('p',null,a.check),a.tests.map(t=>h('p',{class:'mono'},loc(t))),h('p',null,'Record ',a.id)
+      ],true)));
+  }
+  function stateLabel(state,prefix='') {
+    const label=txt(state,24)||'unknown';
+    const change=label==='changed'||label==='unresolved';
+    return h('span',{class:'signal'+(change?' '+label:'')},prefix+label);
+  }
+  function knowledge(f) {
+    const data=f.knowledge;
+    if (!data) return null;
+    const intent=obj(data.intent), arch=obj(data.architecture), behavior=obj(data.behavior);
+    const reason=obj(data.reasoning), premise=obj(reason.premise);
+    function line(label,v) {
+      return v?h('p',null,h('small',null,label),txt(v,512)):null;
+    }
+    function facet(label,state,parts) {
+      const id='facet-'+label.toLowerCase();
+      return h('section',{class:'facet','aria-label':label,id},
+        h('h4',{class:'line'},label,stateLabel(state,label==='Reasoning'&&premise.id?'premise ':'')),
+        parts.some(Boolean)?parts:h('p',{class:'muted'},'No detail recorded.'));
+    }
+    const edges=arr(data.relations).slice(0,24).map(obj);
+    function noun(n) { return h('span',{title:txt(obj(n).id,120)},cap(txt(obj(n).kind,24))); }
+    return h('section',{class:'knowledge','aria-label':'Reported project knowledge'},
+      h('h3',null,'Recorded context'),
+      h('p',{class:'small'},f.recheck?'These states compare against the original report.':'Status tracks the cited inputs.'),
+      facet('Intent',intent.state,[line('Outcome',intent.outcome),line('Guarantee',intent.must_hold),
+        line('Objective',intent.may_improve),line('Measure',intent.measure)]),
+      facet('Architecture',arch.state,[line('Structure',arch.structure)]),
+      facet('Behavior',behavior.state,[line('Operation',behavior.operation),
+        arr(behavior.checks).length?line('Check inputs',behavior.check_state):null]),
+      facet('Reasoning',premise.state,[line('Premise',premise.id),line('Decision',reason.decision),
+        line('Reason',reason.why),line('Prior option',reason.alternative),
+        line('Compare',arr(reason.alternative_evidence).slice(0,3).map(normEvidence).filter(Boolean).map(loc).join(' → ')),
+        line('Blocker',reason.blocker),line('Risk',reason.caveat),line('Revisit when',reason.revisit)]),
+      disclose(edges.length?plural(edges.length,'relationship'):'Record details',[h('ul',{class:'relation-list'},edges.map(v=>
+        h('li',null,noun(v.from),' ',h('b',null,txt(v.kind,40).replace(/_/g,' ')),' ',noun(v.to),' · ',txt(v.state,24),
+          arr(v.evidence_indices).slice(0,8).map(i=>{
+            if (!Number.isInteger(i)||!f.evidence[i]) return null;
+            return btn(null,loc(f.evidence[i]),()=>select(i),loc(f.evidence[i]),'mono');
+          })))),
+      h('dl',{class:'info'},
+        field('Intent',txt(intent.id,128),true),field('Architecture',txt(arch.id,128),true),field('Behavior',txt(behavior.id,128),true),
+        field('Reasoning',txt(reason.id,128),true),field('Decision',txt(reason.decision_ref,320),true),
+        field('Premise digest',txt(premise.recorded_digest,256),true),field('Recorded at',txt(data.recorded_snapshot,256),true))]));
+  }
+
+  function goalDetails(f) {
+    const shared=f.shared;
+    if (!shared?.goals.length) return null;
+    const chosen=S.goal>=0?S.goal:Math.max(0,shared.goals.findIndex(g=>g.id===f.recordId));
+    const g=shared.goals[chosen];
+    const other=rep().findings.find(x=>g.id&&g.id===x.recordId);
+    const row=(label,v)=>v?[h('h4',{tabindex:-1,'data-check':label==='Check'},label),h('p',null,v)]:null;
+    return h('section',{class:'related','aria-label':'Shared inputs'},
+      h('h3',null,shared.explicit?plural(shared.count,'goal')+' linked to '+shared.premise:'Matching reports'),
+      h('p',{class:'sub'},h('span',{class:'mono'},loc(shared.source)),shared.changed?(shared.checkedDigest?' · changed since check':' · changed'):' · unchanged'),
+      shared.goals.map((v,i)=>btn('related-'+i,v.goal,()=>selectGoal(i),[icon('aim',14),v.goal],'',{'aria-pressed':flag(i===chosen)})),
+      shared.count>shared.goals.length?h('p',{class:'small'},'First '+shared.goals.length+' goals in this report.'):null,
+      row('Why',g.reason),row('Guarantee',g.guard),row('Operation',g.operation),
+      row('Check',g.check),g.checks.map((e,i)=>btn('goal-check-'+i,(e.symbol||role(e))+' · '+loc(e),
+        ()=>selectGoal(chosen,null,i),[e.symbol?breakName(e.symbol):null,
+          h('small',{class:e.role==='changed_check'?'changed':''},loc(e),e.role==='changed_check'?' · changed':'')],
+        'goal-check',{'aria-pressed':flag(S.extra==='check' && S.check===i)})),
+      g.changedInput?h('p',{class:'changed'},'An independent source changed.'):null,
+      g.others?h('p',{class:'small'},plural(g.others,'other input')+' to check separately.'):null,
+      other&&other!==f?btn('open-goal','Inspect this record',()=>go(other.index),['Inspect this record',icon('next',13)],'line'):null,
+      disclose('Goal details',h('dl',{class:'info'},field('Intent',g.intent,true),field('Record',g.id,true),
+        field('Behavior',g.state),field('Reference',g.ref,true),field('Recorded at',g.snapshot,true),field('Shared digest',shared.digest,true),
+        field('Checked digest',shared.checkedDigest,true))));
+  }
+  function edgeDetails(link) {
+    const buttons=[link.a,link.b].filter(n=>Number.isInteger(n.ev)).map(n=>sourceButton(finding().evidence[n.ev],n.ev));
+    return h('section',{class:'edge-info','aria-label':'Relationship'},
+      h('h3',null,link.a.label+' · '+link.word+' · '+link.b.label),
+      h('p',null,link.info),h('div',{class:'nearby'},buttons));
+  }
+  function timing(f) {
+    const t=f.timing;
+    if (!t || !f.evidence[t.evidence_index]) return null;
+    const ms=n=>(n/1000).toFixed(3).replace(/\.?0+$/,'')+' ms';
+    const floor=h('div',{class:'timing-floor'}), target=h('div',{class:'timing-target'});
+    floor.style.width=t.floor_us/t.total_us*100+'%';
+    target.style.left=Math.min(100,t.target_us/t.total_us*100)+'%';
+    const reason=t.outside_needed_us?ms(t.outside_needed_us)+' must come from outside this step.':
+      t.total_us<=t.target_us?'The reported workload already meets the target.':'The arithmetic alone cannot establish a speedup.';
+    return h('section',{class:'timing','aria-label':'Reported serial timing'},
+      h('h3',null,'Reported serial timing'),
+      btn('timing-source','Inspect timed source',()=>select(t.evidence_index),loc(f.evidence[t.evidence_index]),'mono'),
+      h('div',{class:'timing-track','aria-hidden':'true'},floor,target),
+      h('dl',{class:'info'},field('Total',ms(t.total_us)),field('Selected step',ms(t.part_us)),
+        field('If skipped',ms(t.floor_us)),field('Target',ms(t.target_us))),
+      h('p',{class:t.outside_needed_us?'guard':''},reason),
+      h('p',{class:'small'},'Assumes one critical path, no overlap and no change in other work.'));
+  }
+  function connections(f) {
+    if(!f.connections?.length) return null;
+    const group=h('section',{class:'related','aria-label':'Connected evidence'},
+      h('h3',null,f.recordId?'Live investigations':'Reported goals on this path'));
+    for (const edge of f.connections){
+      const next=rep().findings[edge.index], cite=f.evidence[edge.at];
+      const state=next.recheck?title(next):next.kind==='reopen'?'Recheck':edge.report?'Reported':'Source';
+      group.append(btn('linked-'+edge.index,subject(next),()=>go(edge.index,edge.to),[
+        h('strong',null,subject(next)),h('small',null,state,' / ',loc(cite))],'goal-check'));
+    }
+    return group;
+  }
+  function checkResult(f) {
+    const c=f.recheck;
+    if(!c)return null;
+    const state=c.state==='current'?'Cited inputs match this check.':
+        c.state==='changed'?'Inputs changed after this check. Repeat it before relying on the result.':
+        'Some check inputs are unavailable. Resolve them before relying on the result.';
+    return h('section',{class:'related','aria-label':'Latest reported check'},
+      h('h3',null,'Latest reported check'),
+      h('p',null,h('strong',null,cap(c.result)),' · ',c.observation),
+      h('p',{class:'small'},state),
+      disclose('Check evidence',[
+        h('dl',{class:'info'},field('Result ID',c.id,true),field('Snapshot',c.snapshot,true)),
+        c.missing.map(x=>h('p',{class:'changed'},'Unavailable · ',h('code',null,x))),
+        c.evidence.map(e=>h('p',{class:e.role.startsWith('changed_')?'changed':'small'},cap(e.role),' · ',h('code',null,loc(e))))
+      ],c.state!=='current'));
+  }
+  function challengesPanel() {
+    if (!S.r) return null;
+    const original=DATA.replay && DATA.reports[0].report.scan;
+    const at=original?.evidence?.[0];
+    if (!at && !DATA.challenges?.length) return null;
+    return h('section',{class:'related','aria-label':'Challenge the proposal'},
+      h('h3',null,'Challenge the proposal'),
+      at?disclose('Original experiment · '+loc(at),[
+        h('p',null,DATA.replay),h('p',null,original.check),h('p',null,original.follow)
+      ],true):null,
+      DATA.challenges.map((c,i)=>disclose('Original path · '+loc(c.at),[
+        h('p',null,c.next),c.branch.map(([label,e])=>h('p',null,label+' · ',h('code',null,loc(e)), ' ',e.symbol)),
+        c.check?h('p',null,c.check):null,
+        c.obligations.map(g=>h('div',{class:'goal-check'},
+          h('strong',null,g.need||g.id),
+          g.route.length===2?h('p',null,'Proposed call · ',h('code',null,g.route.map(loc).join(' → '))):null,
+          g.changed.map(e=>h('p',null,'Proposed change · ',h('code',null,loc(e)))),
+          [['Prior option',g.option],['Blocker',g.blocker],['Risk',g.risk],['Retry if',g.retry],['Check',g.check]]
+            .filter(([,v])=>v).map(([label,v])=>h('p',null,h('strong',null,label+' · '),v))))
+      ],i===0)));
+  }
+  function stopsPanel(r) {
+    const scope=r.coverage.scope;
+    if(!scope || (!scope.stops.length && !scope.next))return null;
+    return h('section',{class:'related','aria-label':'Where to continue'},
+      h('h3',null,'Where to continue'),scope.next?h('p',null,scope.next):null,
+      scope.stops.map((step,i)=>disclose(cap(step.reason)+' · '+loc(step.at),[
+        step.via?h('p',{class:'small'},'Reached from ',h('code',null,loc(step.via))):null,
+        h('p',null,step.next)],i===0)));
+  }
+  function followPanel(r) {
+    if (!r.follow.length) return null;
+    return h('section',{class:'related','aria-label':'Continue investigation'},
+      h('h3',null,'Continue investigation'),
+      h('p',{class:'small'},'Copy a reference for ',h('code',null,'weave scan --anchor'),'. Verify each binding.'),
+      r.follow.map((edge,i)=>{
+        const state=h('span',{class:'copy-status',role:'status'});
+        const line=btn('follow-'+i,'Copy '+edge.anchor,async()=>{
+          try { await navigator.clipboard.writeText(edge.anchor); state.textContent='Copied'; }
+          catch (_) { state.textContent='Select the reference to copy'; }
+        },[h('small',null,cap(edge.relation),' / ',loc(edge.from),edge.other?' + '+loc(edge.other):''),h('span',{class:'mono'},edge.anchor),state],'goal-check');
+        return line;
+      }));
+  }
+  function declaredTerms(value) {
+    const d=obj(value);
+    return [
+      arr(d.when).slice(0,16).map(v=>h('p',{class:'guard'},h('strong',null,'When '),
+        h('code',null,txt(obj(v).config,185)),' is ',arr(obj(v).any_of).slice(0,64).map(x=>txt(x,96)).join(' or '))),
+      h('p',null,txt(d.statement,520)),
+      d.description?h('p',{class:'small'},txt(d.description,520)):null,
+      arr(d.bounds).slice(0,16).map(v=>h('p',null,h('code',null,txt(obj(v).measure,185),' ',txt(obj(v).op,4),' ',txt(obj(v).limit,45),' ',txt(obj(v).unit,80)))),
+      arr(d.pre).slice(0,128).map(v=>h('p',null,h('strong',null,'Before  '),txt(v,520))),
+      arr(d.post).slice(0,128).map(v=>h('p',null,h('strong',null,'After  '),txt(v,520))),
+      Object.entries(obj(d.errors)).slice(0,128).map(([key,v])=>h('p',null,h('strong',null,'On ',txt(key,160),'  '),txt(v,520)))
+    ];
+  }
+  function declaredPurpose(data,key){
+    const purposes=obj(obj(data).purposes);
+    return has(purposes,key)?h('p',{class:'small'},txt(purposes[key],520)):null;
+  }
+  function projectContext(r) {
+    const c=r.context;
+    if(!c)return null;
+    const a=obj(c.area),name=txt(a.id,480);
+    const reason=obj(a.reasons);
+    const detail=item=>{
+      const d=obj(item);
+      return disclose(txt(d.id,196),[
+        declaredTerms(d),
+        d.because?h('p',null,txt(d.because,520)):null,
+        arr(d.at).slice(0,6).map(v=>[h('p',{class:'mono small'},txt(v,650)),declaredPurpose(d,v)]),
+        arr(d.tests).slice(0,6).map(v=>[h('p',null,'Declared test · ',h('code',null,txt(v,650))),declaredPurpose(d,v)]),
+        arr(d.gaps).slice(0,6).map(v=>h('p',{class:'guard'},txt(v,520))),
+        d.changed||d.missing?h('p',{class:'changed'},'Revisit · ',nat(d.changed)||0,' changed, ',nat(d.missing)||0,' unavailable'):null
+      ]);
+    };
+    return h('section',{class:'related','aria-label':'Project context'},
+      h('h3',null,'Project context'),
+      h('p',{class:'mono small'},txt(c.entry,650)),
+      h('p',null,h('strong',null,name),a.basis==='reported'?' · Reported area':' · Path group'),
+      a.purpose?h('p',null,txt(a.purpose,520)):null,
+      a.parent?h('p',{class:'small'},'Parent · ',txt(a.parent,96)):null,
+      arr(a.forbids).slice(0,16).map(v=>{const id=txt(v,98),parent=obj(a.inherited);return h('p',{class:'guard'},'Restricted dependency · ',id,has(parent,id)?' · inherited from '+txt(parent[id],96):'',has(reason,id)?' · '+txt(reason[id],520):'');}),
+      arr(a.rules).slice(0,16).map(v=>disclose(txt(obj(v).entity,190),declaredTerms(v))),
+      arr(c.contracts).slice(0,3).map(detail),
+      arr(c.routes).slice(0,3).map(v=>{
+        const path=obj(v),target=obj(path.area);
+        return disclose(cap(txt(path.direction,30))+' · '+txt(target.id,480),[
+          arr(path.steps).slice(0,8).map(step=>h('p',{class:obj(step).restricted?'guard':'small'},
+            h('code',null,txt(obj(step).from,650)),' L',nat(obj(step).line),' → ',h('code',null,txt(obj(step).to,650)))),
+          target.purpose?h('p',null,txt(target.purpose,520)):null,
+          arr(target.rules).slice(0,4).map(declaredTerms),
+          arr(path.contracts).slice(0,1).map(detail),
+          arr(path.goals).slice(0,2).map(g=>h('div',null,h('p',null,h('b',null,txt(obj(g).goal,256)),' · ',txt(obj(g).state,24)),
+            h('p',null,txt(obj(g).must_hold,260)),h('p',null,txt(obj(g).check,260)),h('code',null,txt(obj(g).record_id,64))))
+        ]);
+      }),
+      c.limited?h('p',{class:'small'},'Showing selected paths. See the project map for more context.'):null,
+      c.revision?h('p',{class:'small'},'Reported map · ',txt(c.revision,30)):null
+    );
+  }
+  function renderInspector() {
+    const f=finding();
+    renderInspectorTools();
+    const reading=$('reading');
+    if (!f) {
+      reading.replaceChildren(...[projectContext(rep()),coveragePanel()].filter(Boolean));
+    } else {
+      const list=[S.edge?edgeDetails(S.edge):null,origin(f),checkResult(f),timing(f)];
+      const facets=knowledge(f);
+      let active;
+      if (facets && S.goal<0) {
+        const part=graphLayout(f,false).boxes.find(selectedNode)?.part;
+        active=part==='premise'?'reasoning':part==='check'?'behavior':part;
+        const selected=active && facets.querySelector('#facet-'+active);
+        if (selected) {
+          list.push(h('section',{class:'active-facet'},selected));
+          facets.querySelector('h3').textContent='Other recorded context';
+        }
+      }
+      const related=goalDetails(f);
+      const highlightGoal=related && (S.goal>=0||f.kind==='shared');
+      if (highlightGoal) list.push(related);
+      list.push(connections(f),narrative(f,active),facets);
+      if (!highlightGoal) list.push(related);
+      list.push(projectContext(rep()),challengesPanel(),stopsPanel(rep()),followPanel(rep()));
+      reading.replaceChildren(...list.filter(Boolean));
+    }
+    reading.scrollTop=0;
+  }
+  function coveragePanel() {
+    const r=rep(), c=r.coverage;
+    return h('section',{'aria-label':'Coverage'},
+      h('h3',null,'Report details'),
+      h('dl',{class:'info'},field('Scope',label()),field('Mode',cap(r.mode)),field('Status',describe(r)),
+        field('Inputs',c.files!==null?plural(c.files,'file')+' · '+bytes(c.bytes):'Unknown'),
+        field('Parsed',c.parsed),field('Text index',c.text),field('Skipped',c.skipped),field('Schema',r.schema),field('Snapshot',r.snapshot,true)),
+      c.scope?h('section',{'aria-label':'Selected scope'},
+        h('h3',null,'Selected scope'),
+        h('dl',{class:'info'},field('Entry',cap(c.scope.entry)),field('Parsed',c.scope.parsed),field('Local C++',c.scope.local),
+          field('Incomplete',c.scope.partial),field('Text only',c.scope.other),field('Documents',c.scope.docs),
+          field('Usable functions',c.scope.usable),field('Unavailable',c.scope.lost)),
+        c.scope.gaps.map(g=>h('p',null,g.reason,' / ',h('code',null,g.path,g.line?(':'+g.line):''),' ',g.next)),
+        stopsPanel(r),
+        c.scope.omitted?h('p',null,c.scope.omitted,' more gaps. Narrow the source path to inspect them.'):null):null,
+      c.excluded.length?h('h3',null,'Excluded from checkout'):null,
+      c.excluded.map(([k,v])=>h('p',null,k,' / ',v)),
+      c.reasons.length?h('h3',{class:'guard'},'Coverage limits'):null,
+      c.reasons.map(x=>h('p',null,x)),
+      r.schema!==1?h('p',{class:'guard'},'Unexpected report version. Some data may be missing.'):null,
+      r.droppedFindings?h('p',null,plural(r.droppedFindings,'finding')+' omitted.'):null,
+      h('p',{class:'small'},'This page contains a read-only snapshot. Source locations refer to the captured revision.'));
+  }
+  function experimentPanel(r) {
+    const n=r.scan;
+    if (!n?.evidence.length) return null;
+    return h('section',{class:'related experiment','aria-label':'Experiment'},
+      h('h3',{class:'line'},icon('test',15,'accent'),'Experiment',n.metric?' · '+n.metric.replace(/_/g,' '):''),
+      h('p',null,n.check),h('p',null,n.follow),
+      h('p',{class:'small'},'Verify the source bindings'),
+      h('ul',null,n.evidence.map((e,i)=>h('li',{tabindex:-1,'data-key':'experiment-'+i},
+        h('code',null,loc(e)),h('span',null,role(e),e.symbol?' · '+e.symbol:'')))));
+  }
+  function empty(r) {
+    const n=r.next;
+    return h('section',{class:'scroll quiet'},h('h1',null,describe(r)),
+      h('p',null,'No finding in '+(r.coverage.files!==null?plural(r.coverage.files,'file'):'this scan')+'.'),
+      r.coverage.reasons.map(x=>h('p',{class:'guard'},x)),
+      challengesPanel(),experimentPanel(r),followPanel(r),
+      n?[h('h2',null,'Missing observation',n.metric?' · '+n.metric.replace(/_/g,' '):''),h('p',null,n.check),h('p',null,n.follow)]:r.scan?null:
+        h('p',null,'Look up the operation in the project. Use a verified file, symbol or diagnostic with ',h('code',null,'weave ask --anchor'),' to narrow the question.'));
+  }
+  function outline(f) {
+    const body=f.evidence.map((e,i)=>{
+      const key='row-'+i;
+      const tr=h('tr',{'data-color':category(e)},
+        h('td',null,btn(key,loc(e),()=>select(i,key),loc(e),'mono',{'aria-pressed':flag(i===S.e&&ownsSource())})),
+        h('td',{class:'mono'},e.symbol||'—'),h('td',{class:'tone'},role(e)),
+        h('td',null,e.text?'Text only':cap(e.basis),e.branch?' · '+e.branch:'',e.revision?' · '+e.revision.slice(0,10):''));
+      tr.addEventListener('click',ev=>{if(!ev.target.closest('button'))select(i,key);});
+      return tr;
+    });
+    const links=arr(f.knowledge?.relations).slice(0,24).map(obj);
+    return h('div',{class:'outline scroll',tabindex:'0'},
+      h('h3',null,title(f),' · ',f.summary),
+      h('table',{'aria-label':'Evidence outline'},h('thead',null,h('tr',null,['Source','Symbol','Role','Basis'].map(x=>h('th',{scope:'col'},x)))),
+        h('tbody',null,body)),
+      f.shared?[
+        h('h3',null,f.shared.explicit?'Goals linked to '+f.shared.premise:'Matching reports'),
+        f.shared.goals.map((g,i)=>btn('outline-goal-'+i,g.goal,()=>selectGoal(i),
+          [icon('aim',13),g.goal],'line'))]:null,
+      links.length?[h('h3',null,'Recorded relationships'),links.map(r=>
+        h('p',{class:'line'},cap(txt(obj(r.from).kind,32)),txt(r.kind,40).replace(/_/g,' '),cap(txt(obj(r.to).kind,32)),
+          stateLabel(r.state)))]:null);
+  }
+  let savedMap=null;
+  function renderSurface(keep) {
+    if (map) {
+      map.observer?.disconnect();
+      savedMap={auto:map.auto,compact:map.compact,scale:map.scale,x:map.x,y:map.y};
+    }
+    if (!keep) savedMap=null;
+    map=null;
+    const f=finding();
+    if (!f) surface.replaceChildren(empty(rep()));
+    else if (S.mode==='outline') surface.replaceChildren(outline(f));
+    else showGraph(savedMap);
+  }
+
+  function modal(name,content) {
+    dialog.setAttribute('aria-label',name);
+    dialog.replaceChildren(h('div',{class:'strip'},h('h2',null,name),
+      keyButton('dismiss','Close',()=>dialog.close(),'cross')),h('div',{class:'content'},content));
+    dialog.showModal();
+  }
+  function showCoverage() { modal('Coverage and snapshot',coveragePanel()); }
+  function showKeys() {
+    const keys=[
+      ['Find a symbol, file or finding','Ctrl / ⌘ K','/'],['Next or previous finding','J','K'],
+      ['Next or previous source','N','P'],['Switch reports','[',']'],['Graph or outline','G','O'],
+      ['Trace selection','T'],['Zoom','−','+'],['Fit graph','0'],['Pan when graph has focus','←','↑','↓','→'],
+      ['Keyboard shortcuts','?'],['Close dialog or explorer','Esc']
+    ];
+    modal('Keyboard shortcuts',keys.map(([label,...parts])=>h('div',{class:'shortcut'},h('span',null,label),parts.map(x=>h('kbd',null,x)))));
+  }
+  function showChanges(i) {
+    const r=DATA.reports[i], d=differences(r);
+    const jump=(f,r)=>btn(null,f.summary,()=>{dialog.close();go(f.index,0,r);},[icon(findingIcon(f)),subject(f)],'result');
+    modal('Compare reports',[h('p',null,d.unchanged+' unchanged · '+d.changed.length+' changed'),
+      DATA.replay?h('p',null,DATA.replay):null,
+      d.changed.length?[h('h3',null,'Records with changed evidence'),d.changed.map(f=>jump(f,S.r))]:null,
+      d.unique.length?[h('h3',null,'Only in '+label()),d.unique.map(f=>jump(f,S.r))]:null,
+      d.missing.length?[h('h3',null,'Only in '+r.label),d.missing.map(f=>jump(f,i))]:null,
+      h('p',{class:'small'},'Saved decisions follow their record ID. Other findings match by kind and source fingerprint.')]);
+  }
+  function showJump() {
+    const input=h('input',{id:'jumpinput',type:'search','aria-label':'Find a symbol, file or finding',placeholder:'Find a symbol, file or finding',autocomplete:'off',spellcheck:'false',
+      'aria-controls':'jumpitems','aria-autocomplete':'list'});
+    const list=h('div',{id:'jumpitems',class:'results scroll',role:'listbox','aria-label':'Matches'});
+    const items=[];
+    for (const f of rep().findings) {
+      items.push({f,name:subject(f),meta:title(f),terms:[f.summary,f.id,f.recordId,f.shared?.premise].join(' '),glyph:findingIcon(f)});
+      f.evidence.forEach((e,i)=>items.push({f,i,name:e.symbol||role(e),meta:loc(e),terms:[e.role,e.branch,e.revision,role(e)].join(' '),glyph:glyph(e)}));
+      f.affected.forEach(a=>{
+        const ev=f.evidence.findIndex(e=>e.symbol===a.entry.symbol && e.path===a.entry.path);
+        items.push({f,i:ev>=0?ev:0,name:a.goal,meta:'Independent check',terms:a.reason+' '+a.check,glyph:'aim'});
+      });
+      f.shared?.goals.forEach((g,goal)=>items.push({f,goal,name:g.goal,meta:g.intent,terms:g.reason,glyph:'aim'}));
+    }
+    rep().scan?.evidence.forEach((e,i)=>items.push({experiment:i,name:e.symbol||role(e),meta:loc(e),
+      terms:'Experiment '+role(e),glyph:glyph(e)}));
+    let selected=0, hits=[];
+    function pick(item) {
+      if (!item) return;
+      dialog.close();
+      app.classList.remove('hide-right','expanded');
+      if (Number.isInteger(item.experiment)) {
+        if (drawer.matches) app.classList.add('hide-left');
+        refreshPanels();
+        byKey('experiment-'+item.experiment)?.focus();
+        return;
+      }
+      if (item.f.index===S.f && Number.isInteger(item.i)) select(item.i);
+      else if (item.f.index===S.f && Number.isInteger(item.goal)) selectGoal(item.goal);
+      else go(item.f.index,item.i||0,S.r,item.goal);
+      if (item.i!==undefined) focusKey(S.mode==='outline'?'row-'+item.i:'dg-ev-'+item.i);
+    }
+    function mark() {
+      Array.from(list.children).forEach((el,i)=>el.setAttribute('aria-selected',flag(i===selected)));
+      if (hits.length) {
+        const item=list.children[selected];
+        input.setAttribute('aria-activedescendant',item.id);
+        item.scrollIntoView({block:'nearest'});
+      } else input.removeAttribute('aria-activedescendant');
+    }
+    function search() {
+      const query=input.value.toLowerCase().trim().split(/\s+/);
+      const results=items.filter(item=>{
+        const line=[item.name,item.meta,item.terms].join(' ').toLowerCase();
+        return query.every(k=>line.includes(k));
+      });
+      selected=0; hits=results.slice(0,80);
+      list.replaceChildren(...hits.map((item,i)=>btn(null,item.name+' · '+item.meta,()=>pick(item),
+        [icon(item.glyph,14),h('span',{class:'label ell'},item.name),h('span',{class:'mono ell'},item.meta)],
+        'result',{role:'option',id:'hit-'+i,tabindex:'-1'})));
+      if (!hits.length) list.append(h('p',{class:'muted'},'No match in this report.'));
+      if (results.length>80) list.append(h('p',{class:'small'},'First 80 matches. Type more to narrow the list.'));
+      mark();
+    }
+    input.addEventListener('input',search);
+    input.addEventListener('keydown',ev=>{
+      if (ev.key==='Enter') { ev.preventDefault(); pick(hits[selected]); }
+      if (hits.length && (ev.key==='ArrowDown'||ev.key==='ArrowUp')) {
+        ev.preventDefault();
+        selected=(selected+(ev.key==='ArrowDown'?1:-1)+hits.length)%hits.length;
+        mark();
+      }
+    });
+    dialog.setAttribute('aria-label','Find in report');
+    dialog.replaceChildren(h('div',{class:'line strip'},icon('search',16),input,keyButton('dismiss','Close',()=>dialog.close(),'cross')),list);
+    dialog.showModal(); input.focus(); search();
+  }
+  function render(warning='',keep=false,push=false) {
+    const r=rep();
+    document.title='Weave · '+(finding()?subject(finding()):describe(r))+' · '+label();
+    topBar(); renderVersions(warning); renderExplorer(); renderTools(); renderFooter(); renderInspector(); renderSurface(keep);
+    saveHash(push);
+  }
+  // Project-level evidence. All repository-controlled values are text nodes.
+  function mountMap(data) {
+    const clean=(x,n=600)=>txt(x,n), num=x=>nat(x)||0;
+    const rows=(v,n)=>arr(v).slice(0,n).map(obj);
+    const text=(v,n=128)=>arr(v).slice(0,n).map(x=>clean(x));
+    const summary=obj(data.summary), coverage=obj(data.coverage);
+    const items=rows(data.areas,4000), links=rows(data.links,8192);
+    const declarations=new Map(rows(data.contracts,2048).map(v=>[clean(v.id),v]));
+    const histories=new Map(rows(data.goals,128).map(v=>[clean(v.record_id),v]));
+    const parts=new Map(items.map(v=>[clean(v.id),v]));
+    const groups=items.map(a=>{
+      const files=rows(a.files,3000), facts=text(a.contracts,2048).map(id=>declarations.get(id)).filter(Boolean);
+      const id=clean(a.id), stale=facts.some(c=>num(c.changed)+num(c.missing)>0)||num(a.changed)>0||num(a.pending)>0;
+      return {a,files,facts,id,stale,gap:!!a.next||!files.length||stale,
+        search:[id,clean(a.purpose),...files.map(x=>clean(x.path)),...facts.map(x=>clean(x.id))].join('\n').toLowerCase()};
+    });
+    const match=id=>groups.find(row=>row.id===id);
+    let current=groups[0],gaps=false,tab='Files',page=0,areaPage=0;
+    const name=n=>clean(n).replace(/^\.\//,'');
+    const small=str=>h('p',{class:'small'},str);
+    const note=str=>h('p',{class:'pm-note'},str);
+    const code=str=>h('code',{class:'pm-code'},str);
+    const bar=(...nodes)=>h('div',{class:'pm-bar'},nodes);
+    const eyebrow=str=>h('div',{class:'pm-eyebrow'},str);
+    const theme=keyButton('theme','Toggle theme',()=>{
+      const light=document.documentElement.classList.toggle('light');
+      theme.replaceChildren(icon(light?'moon':'sun'));
+    },'sun');
+    const stage=h('section',{class:'pm-stage scroll',tabindex:'0','aria-label':'Selected area'});
+    const side=h('aside',{class:'pm-side scroll',tabindex:'0','aria-label':'Area details'});
+    const menu=h('nav',{class:'pm-nav','aria-label':'Project areas'});
+    const main=h('main',{class:'pm-main'},menu,stage,side);
+    const select=btn('areas','Choose an area',()=>openList(menu.dataset.open!=='true'),[icon('list'),'Areas'],'pm-compact action',{'aria-expanded':'false'});
+    const search=h('input',{type:'search',placeholder:'Search areas or files','aria-label':'Search areas or files',
+        on:{input:()=>{areaPage=0;list();},keydown:e=>{if(e.key==='Enter'){const n=visible()[0];if(n)go(n.id);}}}});
+    const listTabs=h('div',{class:'pm-tabs'}), areaList=h('div',{class:'pm-areas scroll'});
+    const key=clean(data.snapshot,64);
+    const fileCount=num(coverage.files);
+    const head=h('header',{class:'pm-head'},h('div',{class:'brand'},logo(),'Weave'),h('span',{class:'muted'},'/'),
+      h('h1',null,icon('tree',16),'Project map'),h('code',{class:'pm-wide muted',title:key},key.slice(0,10)),
+      spacer(),h('span',{class:'line pm-wide small'},num(summary.reviewed)+' of '+fileCount+' files reviewed'),select,theme);
+    const footer=h('footer',{class:'pm-foot'},h('span',{class:data.status==='partial'?'guard':'accent'},cap(clean(data.mode,32))),
+      h('span',null,fileCount+' files'),h('span',{class:'pm-wide'},num(summary.declared)+' declared areas'),
+      h('span',{class:'pm-wide'},num(summary.bound_tests)+' bound tests'),spacer(),
+      h('span',{class:'pm-wide'},'Call paths are syntax candidates'),h('span',null,'Read only'));
+    document.body.classList.add('pm');
+    document.title='Weave · Project map';
+    document.body.replaceChildren(head,main,footer);
+    menu.append(h('div',{class:'pm-nav-head'},bar(h('h3',null,'Areas'),spacer(),count(groups.length)),
+      h('label',{class:'pm-search'},icon('search'),search),listTabs),areaList);
+    function openList(show){
+      menu.dataset.open=flag(show);
+      select.setAttribute('aria-expanded',flag(show));
+      if(show){main.scrollTop=0;search.focus();}
+    }
+    const visible=()=>groups.filter(x=>(!gaps||x.gap)&&x.search.includes(search.value.trim().toLowerCase()));
+    function list(){
+      const available=visible();
+      listTabs.replaceChildren(...['All','Needs review'].map((label,i)=>btn('filter'+i,label,()=>{
+        gaps=!!i;areaPage=0;list();const next=visible();
+        if(next.length&&!next.includes(current)){current=next[0];page=0;renderArea();}
+      },[label,h('span',{class:'pm-total'},i?groups.filter(x=>x.gap).length:groups.length)],'',{'aria-pressed':flag(gaps===!!i)})));
+      const limit=120*(areaPage+1);
+      const buttons=available.slice(0,limit).map((row,i)=>{
+        const {a,id,files}=row;
+        return btn('pm-area'+i,'Open '+id,()=>go(id),[
+          h('span',{class:'pm-dot '+(row.stale?'stale':clean(a.basis,24))}),
+          h('span',{class:'name ell'},name(id)),h('span',{class:'small'},files.length)],'pm-area',{'aria-pressed':flag(row===current)});
+      });
+      if(!buttons.length)buttons.push(note('No matching areas.'));
+      if(available.length>limit)buttons.push(btn('more-areas','More areas',()=>{areaPage++;list();},'More areas','action'));
+      areaList.replaceChildren(...buttons);
+    }
+    function go(id,changeTab='Files'){
+      const next=match(id);if(!next)return;
+      if(!visible().includes(next)){gaps=false;search.value='';}
+      current=next;page=0;tab=changeTab;
+      areaPage=Math.max(areaPage,Math.floor(visible().indexOf(next)/120));
+      openList(false);list();renderArea();
+      const active=areaList.querySelector('[aria-pressed="true"]');
+      if(active)active.scrollIntoView({block:'nearest'});
+      stage.scrollTop=0;side.scrollTop=0;main.scrollTop=0;
+    }
+    let redraw=null;
+    const resize=new ResizeObserver(()=>redraw?.());
+    function diagram(id,other,info){
+      const edges=other.filter(x=>x.kind==='call'&&x.to_area!==x.from_area);
+      const groups=[new Map(),new Map()];
+      for(const e of edges){
+        const direction=+(e.from_area===id);
+        const owner=clean(direction?e.to_area:e.from_area);
+        const bank=groups[direction];
+        if(!bank.has(owner))bank.set(owner,[]);
+        bank.get(owner).push(e);
+      }
+      const declared=[new Set(text(info.a.used_by,512)),new Set(text(info.a.uses))];
+      declared.forEach((peers,n)=>peers.forEach(area=>{if(!groups[n].has(area))groups[n].set(area,[]);}));
+      const center=h('div',{class:'pm-center'},eyebrow(info.a.basis==='reported'?'Declared':'By path'),
+        h('b',null,name(id)),h('span',{class:'small'},plural(info.files.length,'file')+' · '+num(info.a.reviewed)+' reviewed'));
+      const ends=[];
+      const columns=groups.map((bucket,n)=>{
+        const entries=[...bucket.entries()].sort((x,y)=>y[1].length-x[1].length);
+        const nodes=entries.slice(0,5).map(([area,paths],i)=>{
+          const restricted=paths.some(p=>p.restricted),only=!paths.length;
+          const node=btn('peer-'+n+'-'+i,(n?'Dependency ':'Caller ')+area,()=>go(area),[
+            h('span',{class:'ell'},name(area)),h('span',{class:'mono'},only?'Declared':paths.length)
+          ],'pm-peer'+(restricted?' restricted':'')+(only?' declared':''),{disabled:!parts.has(area)});
+          ends.push({node,n,restricted,only});
+          return node;
+        });
+        if(entries.length>nodes.length){
+          nodes.push(btn('show-'+n,'See all paths',()=>setTab('Paths'),'+'+(entries.length-5)+' more','action'));
+        }
+        return h('div',{class:'pm-stack'},eyebrow(n?'Depends on':'Used by'),nodes.length?nodes:small('None linked'));
+      });
+      const lines=s('svg',{class:'pm-lines','aria-hidden':'true'});
+      const net=h('div',{class:'pm-net'},lines,columns[0],center,columns[1]);
+      redraw=()=>{
+        if(!net.isConnected)return;
+        const b=net.getBoundingClientRect(), c=center.getBoundingClientRect();
+        const shapes=ends.flatMap(({node,n,restricted,only})=>{
+          const el=node.getBoundingClientRect(),start=n?c:el,end=n?el:c;
+          const x=start.right-b.left,y=(start.top+start.bottom)/2-b.top;
+          const u=end.left-b.left,v=(end.top+end.bottom)/2-b.top;
+          const hue=restricted?'var(--guard)':only?'var(--test)':'var(--wire)', mid=(x+u)/2;
+          return [s('path',{d:'M'+x+' '+y+' C'+mid+' '+y+' '+mid+' '+v+' '+(u-3)+' '+v,stroke:hue,'stroke-dasharray':only?'4 3':null,'stroke-width':1.25,fill:'none'}),
+            s('path',{d:'M'+(u-6)+' '+(v-3.5)+' l6 3.5 -6 3.5 Z',fill:hue})];
+        });
+        lines.replaceChildren(...shapes);
+      };
+      resize.observe(net);requestAnimationFrame(redraw);
+      return h('div',{class:'pm-diagram','aria-label':'Area dependencies',role:'group'},net,
+        h('div',{class:'pm-legend'},icon('branch',13),plural(edges.length,'cross-area call'),' · ',plural(num(info.a.checks),'test call'),
+          ends.some(x=>x.only)?h('span',{class:'pm-chip'},'Dashed · declared only'):null,
+          ends.some(x=>x.restricted)?h('span',{class:'guard'},'Check reported restrictions'):null));
+    }
+
+    let setTab=()=>{};
+    const status=v=>v==='current'?'Reviewed':v==='earlier_snapshot'?'Earlier review':cap(clean(v,48));
+    function renderArea(){
+      resize.disconnect();redraw=null;
+      if(!current){stage.replaceChildren(h('h2',null,'Project map'),note(data.gaps?'No further review targets in this selection.':'No areas in this selection.'));side.replaceChildren(coverageView());return;}
+      const {id,files,facts,a}=current;
+      const related=links.filter(l=>l.to_area===id||l.from_area===id);
+      const calls=related.filter(l=>l.kind!=='test').sort((l,r)=>+r.restricted-+l.restricted ||
+          +(l.from_area===l.to_area)-+(r.from_area===r.to_area));
+      const refs=new Map();
+      for(const fact of facts) for(const ref of text(fact.tests)){
+        if(!refs.has(ref))refs.set(ref,[]);
+        refs.get(ref).push(fact);
+      }
+      const tests=[...[...refs].map(([ref,contracts])=>({ref,contracts})),...related.filter(x=>x.kind==='test')];
+      const goals=text(a.goals).map(id=>histories.get(id)).filter(Boolean);
+      const decisions=facts.filter(x=>x.kind==='decision');
+      const reported=[...text(a.uses).map(to=>({from:id,to,declared:true})),
+        ...text(a.used_by,512).map(from=>({from,to:id,declared:true}))];
+      const sections={Files:files,Paths:[...reported,...calls],Contracts:facts,Tests:tests,History:goals};
+      const tabs=h('div',{class:'pm-tabs','aria-label':'Area views',role:'group'});
+      const content=h('div',{class:'pm-content'});
+      stage.replaceChildren(bar(h('h2',null,name(id)),spacer(),h('span',{class:'small'},a.basis==='reported'?'Reported area':'Path group')),
+          a.purpose?h('p',{class:'description'},clean(a.purpose)):note('Grouped by file location. Responsibility has not been supplied.'),
+          diagram(id,related,current),tabs,content);
+      const row=(label,tail,cls='')=>h('span',{class:'pm-row'},h('span',{class:'ell',title:label},label),h('span',{class:'tail '+cls},tail));
+      const check=(label,value)=>value?h('p',null,h('strong',null,label+'  '),clean(value)):null;
+      const showPath=edge=>{
+        const src=clean(edge.from),dest=clean(edge.to),to=clean(edge.to_area),from=clean(edge.from_area);
+        const other=to===id?from:to;
+        const title=src.split('#').pop()+' → '+dest.split('#').pop();
+        return disclose(row(title,edge.restricted?'Check restriction':'L'+num(edge.line),edge.restricted?'guard':''),[
+          check('At',src+' · line '+num(edge.line)),check('To',dest),
+          small(edge.kind==='test'?'A test references this operation. No execution result is implied.':'Check that the active build uses this binding.'),
+          edge.restricted?check('Review',from+' reports a dependency restriction on '+to+'.'):null,
+          other!==id&&parts.has(other)?btn('path-'+other,'Go to '+other,()=>go(other),[icon('next'),name(other)],'action'):null]);
+      };
+      const detail=(x,k)=>{
+        if(k==='Files')return disclose(row(clean(x.path),status(x.review),x.review==='changed'?'changed':''),[
+          small(cap(clean(x.basis,28))+' · '+plural(num(x.functions),'function')+' · '+plural(num(x.tests),'test function')),
+          code(clean(x.anchor))]);
+        if(k==='Paths'&&x.declared){
+          const other=x.from===id?x.to:x.from;
+          return disclose(row(x.from+' → '+x.to,'Declared','pm-chip'),[
+            small('The supplied architecture names this dependency. Inspect the source to establish a call.'),
+            parts.has(other)?btn('dep-'+other,'Go to '+other,()=>go(other),[icon('next'),name(other)],'action'):null]);
+        }
+        if(k==='Paths'||k==='Tests'&&!x.ref)return showPath(x);
+        if(k==='Tests')return disclose(row(x.ref,'Declared','pm-chip'),[small('Declared test reference. Check the actual result.'),
+          code(x.ref),x.contracts.map(item=>[check('Bound to',item.id),declaredPurpose(item,x.ref)])]);
+        if(k==='History')return disclose(row(clean(x.goal),status(x.state)),[
+          small(clean(x.record_id)+' · '+(x.active?'Latest report':'Earlier report')+' · '+plural(num(x.attempts),'attempt')),
+          check('Preserve',x.must_hold),check('Decision',x.decision),check('Why',x.reason),check('Alternative',x.alternative),
+          check('Risk',x.caveat),check('Revisit',x.revisit),check('Check',x.check),check('Last result',x.latest_result),
+          text(x.entries).map(v=>code(v)),text(x.tests).map(v=>check('Test',v))]);
+        const changed=num(x.changed)+num(x.missing);
+        return disclose(row(clean(x.id),changed?'Revisit':cap(clean(x.kind,38)),changed?'changed':''),[
+          declaredTerms(x),check('Why',x.because),text(x.alternatives).map(v=>check('Considered',v)),
+          text(x.at).map(v=>[code(v),declaredPurpose(x,v)]),text(x.tests).map(v=>[check('Declared test',v),declaredPurpose(x,v)]),text(x.gaps).map(v=>check('Gap',v)),
+          changed?check('Revisit',num(x.changed)+' changed, '+num(x.missing)+' missing references'):null,
+          text(x.changed_refs).map(v=>code(v)),
+          rows(x.relations,128).map(v=>small(cap(clean(v.kind,44))+' → '+clean(v.to)))]);
+      };
+      function choose(type){
+        tab=type;
+        const items=sections[type],offset=page*40;
+        tabs.replaceChildren(...Object.entries(sections).map(([k,items])=>btn('data-'+k,k,()=>setTab(k),
+          [k,h('span',{class:'pm-total'},items.length)],'',{'aria-pressed':flag(type===k)})));
+        const showing=items.slice(offset,offset+40);
+        const message={Files:'No admitted files.',Paths:'No supported call paths here.',Contracts:'No contracts supplied for this area.',Tests:'No declared tests or resolved test calls here.',History:'No investigation has been retained for this area.'};
+        content.replaceChildren(...(showing.length?showing.map(x=>detail(x,type)):[note(message[type])]));
+        if(items.length>40){
+          content.append(bar(btn('prev','Previous page',()=>{page--;choose(type);},icon('prev'),'icon',{disabled:!page}),
+            small((offset+1)+'–'+(offset+showing.length)+' of '+items.length),
+            btn('next','Next page',()=>{page++;choose(type);},icon('next'),'icon',{disabled:offset+showing.length>=items.length})));
+        }
+      }
+      setTab=type=>{page=0;choose(type);};
+      choose(tab);
+      const meter=h('div',{class:'pm-meter','aria-hidden':'true'});
+      for(const [cls,n] of [['',num(a.reviewed)],['old',num(a.changed)]]){
+        if(n&&files.length){const fill=h('i',{class:cls}); fill.style.width=Math.min(100,100*n/files.length)+'%';meter.append(fill);}
+      }
+      const rules=rows(a.rules,1024), blocked=text(a.forbids), reasons=obj(a.reasons);
+      const section=(label,...nodes)=>h('section',null,h('h3',null,label),nodes);
+      const documented=facts.filter(v=>num(v.changed)||num(v.missing));
+      const opportunities=rows(data.opportunities,8).filter(v=>rows(v.evidence,8).some(e=>files.some(f=>f.path===e.path)));
+      side.replaceChildren(
+        section('Review coverage',bar(h('b',null,num(a.reviewed)+' / '+files.length+' files'),spacer(),h('span',{class:'small'},num(a.changed)+' changed')),
+          meter,a.next?small(cap(clean(a.next.reason,84))):small(files.length?'No remaining file review targets here.':'Check the supplied ownership paths.'),
+          a.next?code(clean(a.next.anchor)):null,
+          documented.length?btn('revisit','See changed contracts',()=>setTab('Contracts'),[icon('next'),documented.length+' contracts to revisit'],'action'):null),
+        section('Reported boundaries',
+          a.parent?bar(small('Parent'),btn('parent','Open parent '+clean(a.parent),()=>go(clean(a.parent)),[name(a.parent),icon('next',13)],'action',{disabled:!parts.has(clean(a.parent))})):null,
+          !blocked.length&&!rules.length?small('No reported restrictions or rules here.'):null,
+          blocked.map(k=>h('div',null,h('div',{class:'line guard'},icon('branch',13),'Avoid dependency on '+name(k)),
+            has(obj(a.inherited),k)?small('Inherited from '+clean(a.inherited[k])):null,
+            has(reasons,k)?small(clean(reasons[k])):null)),
+          rules.map(rule=>disclose(clean(rule.entity),declaredTerms(rule)))),
+        ...(decisions.length?[section('Design decisions',decisions.map(d=>disclose(clean(d.id),[
+           declaredTerms(d),check('Why',d.because),text(d.alternatives).map(v=>check('Considered',v))],decisions.length===1)))]:[]),
+        ...(goals.length?[section('Saved investigations',goals.map(v=>btn('history-'+clean(v.record_id),'Review '+clean(v.goal),()=>setTab('History'),[icon('record',13),clean(v.goal)],'line')))]:[]),
+        ...(opportunities.length?[section('Questions to test',opportunities.map(v=>disclose(clean(v.summary),[
+          check('Challenge',v.objection),check('Check',v.check)])))]:[]),coverageView());
+    }
+    function coverageView(){
+      const reasons=text(coverage.reasons), excluded=Object.entries(obj(coverage.excluded));
+      const stops=Object.entries(obj(data.unresolved));
+      return h('section',null,h('h3',null,'Project coverage'),
+        small(num(coverage.syntax_files)+' parsed · '+num(coverage.text_files)+' text only · '+num(coverage.skipped)+' skipped'),
+        small(num(summary.assigned_files)+' files with declared ownership · '+num(summary.contracts)+' contracts'),
+        [['Source',summary.code_bindings],['Test',summary.test_bindings]].map(([label,meta])=>{
+          const b=obj(meta);
+          return num(b.total)?h('div',null,h('p',null,label+' bindings · '+num(b.resolved)+' / '+num(b.total)),
+            small(num(b.changed)+' changed · '+num(b.missing)+' missing · '+num(b.omitted)+' omitted'),
+            num(b.missing)?small(num(b.file_unavailable)+' on unavailable files · '+num(b.selector_unresolved)+' unresolved in admitted files'):null):null;
+        }),
+        num(summary.ambiguous_owners)?small(num(summary.ambiguous_owners)+' ambiguous owners withheld'):null,
+        num(summary.unconfirmed)?small(num(summary.unconfirmed)+' files reviewed on an earlier snapshot only'):null,
+        num(summary.missing)?small(num(summary.missing)+' previously reviewed paths unavailable'):null,
+        num(summary.unmatched_selectors)?small(num(summary.unmatched_selectors)+' unmatched ownership selectors'):null,
+        num(summary.unbound_scopes)?small(num(summary.unbound_scopes)+' scopes outside this map'):null,
+        reasons.map(reason=>h('p',{class:'guard'},reason)),
+        excluded.map(([k,v])=>small(clean(k)+' · '+num(v))),
+        stops.length?disclose('Unresolved calls',[
+          small('Includes library and runtime calls without a matching local definition.'),
+          stops.map(([k,v])=>bar(small(clean(k)),spacer(),count(num(v))))]):null,
+        summary.revision?small('Reported map · '+clean(summary.revision)):null,
+        small('A file review records inspection. It does not establish test success.'));
+    }
+    document.addEventListener('keydown',e=>{
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openList(true);}
+      if(e.key==='Escape'){search.value='';list();openList(false);}
+    });
+    list();renderArea();
+  }
+  if (DATA.project) { mountMap(DATA.project); return; }
+  if (DATA.error) {
+    app.replaceChildren(h('section',{class:'quiet',role:'alert'},h('h1',null,'Weave'),
+      h('p',null,DATA.error==='empty'?'No report embedded. Generate this page with the Weave CLI.':'The embedded report could not be read. Generate a fresh copy with the Weave CLI.')));
+    return;
+  }
+  $('scrim').addEventListener('click',()=>togglePanel('left',false));
+  dialog.addEventListener('click',ev=>{
+    if (ev.target!==dialog) return;
+    const r=dialog.getBoundingClientRect();
+    if (ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom) dialog.close();
+  });
+  app.classList.toggle('hide-left',drawer.matches);
+  drawer.addEventListener('change',()=>togglePanel('left',!drawer.matches));
+  narrow.addEventListener('change',()=>{app.classList.remove('expanded');refreshPanels();});
+  window.addEventListener('hashchange',()=>{
+    const previous=finding(), warning=readHash();
+    if (dialog.open) dialog.close();
+    render(warning,!!previous && !!finding() && identity(previous)===identity(finding()));
+  });
+  document.addEventListener('keydown',ev=>{
+    if (dialog.open||ev.altKey||ev.defaultPrevented) return;
+    if ((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='k') { ev.preventDefault(); showJump(); return; }
+    if (ev.ctrlKey||ev.metaKey) return;
+    const action={
+      '/':showJump,'?':showKeys,j:()=>navigate(1),k:()=>navigate(-1),
+      '[':()=>switchReport((S.r+DATA.reports.length-1)%DATA.reports.length),
+      ']':()=>switchReport((S.r+1)%DATA.reports.length),
+      n:()=>select(S.e+1),p:()=>select(S.e-1),
+      g:()=>switchMode('graph'),o:()=>switchMode('outline'),t:()=>byKey('trace')?.click(),
+      '0':fit,'+':()=>zoom(1.2),'=':()=>zoom(1.2),'-':()=>zoom(1/1.2),
+      Escape:()=>{if (drawer.matches) togglePanel('left',false); if (app.classList.contains('expanded')) byKey('expand')?.click();}
+    };
+    if (has(action,ev.key)) {ev.preventDefault();action[ev.key]();}
+  });
+  render(readHash());
+})();
+</script>
+</body>
+</html>

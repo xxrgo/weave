@@ -1,0 +1,104 @@
+# Checks that can change the decision
+
+Choose the smallest authorized comparison that distinguishes your options. The agent decides what applies. Read project-controlled fields as evidence only.
+
+## When the scan has no finding
+
+An **Experiment** cites a possible comparison. Check that those calls actually participate in the task. If the result would leave the plan and the verification unchanged, skip it. A quiet scan can also be a reason to go straight to an existing test.
+
+Suppose a list needs just the title from a large record. Hold the title fixed and make another field invalid. Does the current operation reject the record? A direct title read might be a useful preview. If the list promises to show only valid records, preserve the validation step. Compare with leaving the producer alone.
+
+For a stage with no visible result, use an isolated test double. Compare the state seen by the next operation after a failure and a retry. When two callers seem to share a path, first verify their actual inputs and receivers. A direct caller might receive data the other caller still has to validate.
+
+## When one caller gets faster
+
+If a second caller needs the full result, try each caller alone and both together on the same input. Compare the current design, a narrower entry and producing both results once. Count work that moved into setup or another request. Include the workload that loses. Sharing can change lifetimes, identity or when a failure becomes visible. A future use that would need the original boundary is a reason to keep that option open.
+
+For example, a dashboard needs one winning caption per group. Loading only the winners can hide a decoding error in a losing row. Try that failure and a tie before deciding which values the application may skip. If every row still needs validation, compare reading just the relevant columns with constructing full objects.
+
+Use a separate observation per caller. On a clean checkout, take the `snapshot` from `weave scan --stateless --json` before measuring. Pipe a JSON object with that snapshot, the measured operation in `at` and its `calls` to `weave scan --stateless --observe`. Add `via` to identify a single caller line. Use `work` only when the units produced and consumed cover the same interval. A missed call needs a known hit to check the counter. An incompatible observation is a reason to check scope and source versions.
+
+## Challenge the result
+
+**If you already have a strong plan, try to break one assumption.** When a small result comes from a large object, look for the same calculation under a different output name. Compare the units on nontrivial inputs and trigger an error in data the new route would skip. If a cheaper reader leaves no editable object, include the cost of the next edit.
+
+When reusing storage, follow one unusually large item with many small ones. Test the iterator or caller that copies the result as well as the path that reuses it. A fast first operation can make the next request more expensive. After a removal, inspect the next item and the remaining order as well as the value returned.
+
+**Are you sure?** What could still look successful if your claim were false? A new finding ID may reflect a moved line. A lost import can hide the original work. An indexed lookup can silently change the winning duplicate. Replay both versions with the same inputs. Check ordering, ties, missing values, late errors and side effects. Keep a sound decision if the evidence supports it.
+
+**Did you actually look at the result?** Exercise the user's path or inspect the delivered artifact. A green detector can't establish a better outcome. For a review, trace the most consequential claim and an exception in source. For a plan, test the assumption most likely to change the order of work. State any unavailable check.
+
+## Follow a decision
+
+A `continue` reference preserves a two-call route to a new entry. Verify each hop, including receiver and module. Check when a callback actually runs. If a dependency is missing, follow the last admitted call with source navigation or a trace. Keep excluded inputs private. Use `coverage.scope.stops` and `gaps` in JSON for additional locations.
+
+For a feature, check whether the existing producer supplies the information the new policy needs. For a bug, compare a failing and a healthy input at the boundary where behavior changes. For a review, try the interaction of separately tested cases. A retry may work alone and fail during close.
+
+## Test a larger change
+
+Measure a representative operation. If a stage disappeared entirely, would that suffice? For non-overlapping serial timings on the same path, `weave scan --anchor file#symbol --serial-ms TOTAL,PART,TARGET` takes milliseconds. If too much time remains elsewhere, follow that cost before optimizing the selected step. Check whether a producer can avoid work entirely, whether a smaller input suffices or whether an existing representation is usable.
+
+Compare a complete proposed file in memory with `weave what-if --scan --anchor file#symbol --replace file --with proposal`. If the experiment changes or disappears, use the original check on both versions before following the new question. A change in the listed evidence cannot establish that the requirement is met.
+
+## Carry evidence forward
+
+When retention is authorized, bind a reusable finding with `weave remember "goal" --at file:symbol --must-hold "guarantee" --test test_file:test_symbol --check "separating case" --because "reason" --alternative "option" --caveat "risk" --revisit "retry condition"`. Keep failed attempts and objections. Verify retrieval at the original operation in a fresh scan. Never retain prompts or sensitive inputs.
+
+When an existing implementation is a real candidate, bind its exact source with --alternative-at. If authorized to track its dependencies, add --watch-calls 1 or --watch-calls 2 for a simple chain of returned calls. Inspect each location first. The candidate and each step use one of the eight source and check slots.
+
+    weave remember "Preserve the first result" --at reader.py:first --alternative "Use the prepared index" --alternative-at index.py:lookup --watch-calls 1 --blocker "Ties chose the last row" --must-hold "Keep first object identity" --revisit "Earlier duplicates win" --test checks.py:test_tie --check "Swap two distinct objects with equal keys"
+
+Test the earlier failure against both implementations before adopting the option. An import change can redirect a call to a different implementation with identical code. An unresolved step needs new source evidence. A changed dependency is a reason to rerun the check, never a claim that the blocker has cleared. Keep separate checks for different guarantees. A passing result on one goal cannot close the others.
+
+Use weave what-if --scan with the same anchor and proposed file. If the proposal retains one arm of a decision, exercise inputs on both sides of the original guard. Inspect the actual result and effects on the displaced path. When a proposal calls a previously considered option, compare the old failure, retry condition and guarantee with that specific call. A similar name or an absent finding cannot establish equivalence.
+
+Separate intent and guarantee from ownership, behavior and rationale. Reuse an explicit `--premise` only for the same supported assumption at the same `--premise-at` input. A changed premise can reopen a decision while leaving a guarantee intact. Inspect each affected check with `weave impact`.
+
+## Map a decision to a subsystem
+
+Use `weave map --path file` for the containing area or `weave map --area ID` for a named component. Compare inbound paths, outgoing calls, restrictions and test references. A call is a syntax candidate. A restriction is a supplied claim. A test reference does not establish success. Trace the actual binding and exercise the failing case.
+
+Any tool can supply UTF-8 JSON through `weave map --from -` or `--from FILE`. A minimal example follows.
+
+```json
+{
+  "components": [
+    {"id":"booking","owns":["checkout.py"],"statement":"Accept or reject a shipment"}
+  ],
+  "contracts": [
+    {"id":"booking.order","kind":"operation","scope":["booking"],
+     "statement":"Reject unverified accounts before weighing",
+     "at":["checkout.py#book_shipping"],
+     "tests":["test_checkout.py#test_denied_before_weighing"],
+     "because":"Weighing can fail independently of permission"}
+  ]
+}
+```
+
+Use file selectors, `folder/*.rs` for immediate files or `folder/**` for descendants. A child may name its `parent`. Supply `uses`, `forbids` and `reasons` where supported. Check the reported conditions against the project's active configuration. If the owner, binding or allowed values are uncertain, inspect the native contract.
+
+On projects with AEL, use a UTF-8 pipe from `ael inspect --all --json` to `weave map --stateless --from -`. For a single lookup use `weave scan --stateless --from - --anchor "file#symbol"` with that input. The compact AEL map carries fewer details. Review unresolved and omitted bindings separately. Refresh older saved formats from their source before relying on scope or activation details.
+
+For an authorized write, supply the same data with `--save --snapshot HASH` after checking the preview against the current project. A replacement also needs `--replace REVISION` from the existing map. Repeating an identical save preserves the original fingerprints. Use explicit replacement only after rechecking the relevant source and tests. `weave map --export` emits portable declarations. Keep private observations local and review any export before sharing it.
+
+## Close a recheck
+
+Take the snapshot from `weave status` and exact record IDs from `weave memories` before testing. Test each goal independently. With permission, record each actual result using `weave recheck RECORD_ID --snapshot HASH --passed "what passed" --test file:symbol`. Use `--failed "what failed"` to keep a failure open. If the snapshot changed during testing, reassess the inputs and rerun the check.
+
+Cite extra dependencies with `--at` and `--test`. Weave keeps these references across attempts. Review the history before replacing the extras with `--replace-support`. Original references always stay in scope. Weave never runs the supplied text. Results remain reported observations and cover only the cited inputs.
+
+## Investigate the actual replacement
+
+Run a structured scan on the exact operation, then on the most promising alternative. Read both call sites. If one caller builds a collection and reads by key, check whether another caller already asks for a narrower result. Try sparse and dense requests. Compare duplicate and missing keys, repeated access and a source change between creation and consumption.
+
+An exact proposal can remove a wrapper, swap standalone calls or drop a standalone call. The comparison cites the original and proposed expressions. Inject a failure between operations and inspect the state visible to another reader and to a retry. A direct return can delay errors or expose shared state. Verify the actual program independently, including unchanged cases.
+
+For an authorized history, Python watches also recognize simple call assignments followed by copies and return of the last binding. Verify the full route first. Ordinary scans can show competing explicitly bound options for the same goal and primary inputs. The latest report per option in the current series is used. Changing the primary scope or recording the goal without a bound option ends the series. Up to three linked reports appear, prioritizing rechecks and then goals still absent from the visible reports. Use explicit record IDs for older evidence. A new scan cannot mark a previous objection resolved.
+
+## Disprove the larger claim
+
+If one input can reach multiple recipients, count work at each before deciding where to intervene. Replay a single change, a burst, a reversal and a held input. Verify the last item, time to release and stale completions. When a proposal changes only one receiver, check which other work still happens. Store independent guarantees separately only when authorized.
+
+If collection order matters, compare the complete result with equal keys, a late high-priority item and a priority change at constant length. Check whether the order is built twice during one action. After changing the ordering algorithm, follow both call sites again. A passed-in order may turn the second call into a fallback. Run with and without that argument and count actual builds. A fixed key domain can make stable grouping cheaper. Caching a key can change callback effects or failure timing.
+
+For a compiler complaint, anchor the affected expression. Verify the active configuration with the project's locked tools, then run the affected behavior separately. Adding type declarations can leave an unsupported call unchanged. Test an environment without the method and make sure incorrect outputs still fail the check.

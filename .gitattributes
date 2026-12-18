@@ -1,0 +1,2 @@
+# Keep verified source, fixtures, and bundled workflows byte-identical on every platform.
+* -text

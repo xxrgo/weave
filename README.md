@@ -1,0 +1,267 @@
+# Weave
+
+Weave is a standalone command-line tool for exploring changes to a codebase. Give it a checkout, a file or a function. It traces callers, compares existing implementations and suggests a test that could rule out a proposed change.
+
+For example, two shipping functions might use the same rate calculator. Can they share more code without changing which error the customer sees? Weave points to the guards, arguments and tests that matter. You or your coding agent decide what to try.
+
+Analysis runs locally using deterministic rules. A scan needs no model, account, API key, project setup or background service.
+
+## Quick start
+
+Build from a source checkout with a Rust toolchain that supports the 2024 edition and a native C compiler for the bundled grammars. On Windows, use the MSVC toolchain.
+
+Run the shipping example from the repository root in any shell with Cargo on the path.
+
+```sh
+cargo run --locked -- scan --stateless --root examples/parcels --anchor "checkout.py#book_shipping"
+```
+
+The rest of the examples use PowerShell. Build the optimized binary once and save its path.
+
+```powershell
+cargo build --release --locked
+$weave = (Resolve-Path .\target\release\weave.exe).Path
+```
+
+If you already have an extracted Windows bundle, set `$weave = (Resolve-Path .\weave.exe).Path` in that folder. The following scans need no setup or Git history.
+
+```powershell
+& $weave scan --root examples/parcels --stateless
+& $weave scan --root examples/parcels --anchor 'checkout.py#book_shipping' --stateless
+```
+
+The quote and booking paths both call `carrier_rate`. A booking checks the account and selects priority rates. The quickest way to challenge a shared implementation is to try a denied booking with an invalid weight. Which error wins? See [the runnable Python example](examples/parcels/test_checkout.py).
+
+For another checkout, pass its directory with `--root` or run the binary from that directory. The current directory is the default scope. One-shot mode keeps analysis in memory and bypasses any prepared Weave state.
+
+## Try the work-removal example
+
+Run this [reproducible check](tools/check_discovery.py) from either the source folder or the extracted package. It uses the Python standard library and the compiled executable.
+
+```powershell
+python -B tools/check_discovery.py $weave
+```
+
+In a temporary checkout, Weave finds a renderer that reads a style for every row. Can it read the style only when the first row needs it? For 4,096 rows with a fixed style, the check confirms that 4,096 calls become one and every label stays identical. It rejects the shortcut for a changing style. The count describes this example and gives no wall-time or productivity estimate.
+
+## Ask an existing agent to set it up
+
+> Set up Weave here. Use the embedded initialization guide, trace real code and checks, retain worthwhile source-bound findings if permitted, and verify an ordinary request in a fresh process. Tell me what is indexed, what you investigated and how evidence will reach the next task.
+
+The executable is sufficient to follow both workflows. Run these from the target checkout.
+
+```powershell
+& $weave setup
+& $weave guide init
+& $weave guide task
+& $weave status
+```
+
+1. **Prepare the index.** Setup builds a private `.weave/` directory for this checkout. Repeating setup reuses matching facts. A normal query automatically reconciles changed, renamed, deleted and untracked inputs. No refresh command is required.
+2. **Investigate the project.** The [initialization workflow](skills/weave-init/SKILL.md) guides the existing agent through entry points, a failure path, assumptions, earlier attempts and objections. The agent may record that work with `finish-init --snapshot HASH --path source --path check`. This is a caller report, never a trust grant. No opportunity quota applies.
+3. **Check delivery separately.** The [ordinary task workflow](skills/weave-task/SKILL.md) starts from a source reference and asks the agent to challenge the plan and inspect the result. `setup --skills` installs both workflows in `.agents/skills` for Codex and `.claude/skills` for Claude Code. `status` reports installed skills and project instructions separately. Only a real task can confirm that the host used them.
+
+Preview the short project instruction with `weave guide project`. To install the skills and route ordinary requests through them in one command, use `weave setup --instructions` where project instruction edits are authorized. It adds a marked block to project instructions and preserves the existing bytes. In a new directory it creates `AGENTS.md` and a `CLAUDE.md` that imports it. Review these project-local changes before sharing them. No global configuration or trust settings are changed.
+
+An explicit `setup --codex` adds a project-only Codex `UserPromptSubmit` handler. It passes a bounded data summary, never a blocking decision. Review the executable path and project configuration first. The host separately requires hook trust. A configured command alone cannot prove live delivery. `weave unhook` removes the matching unedited entry. See [delivery and privacy](docs/architecture.md#delivery-and-privacy) and the [Codex hooks reference](https://developers.openai.com/codex/hooks/).
+
+When upgrading a prepared project, rerun `setup --skills` or `setup --instructions` where authorized. Weave recognizes exact previous bundled workflows and preserves local edits. Ordinary queries never edit the installed skills. This build uses extractor generation 36. Update all readers of the same checkout together. The next prepared query rebuilds the older derived index. Retained decisions live separately.
+
+Explicit workflow installation checks for existing skill and instruction conflicts before preparing the index. If someone edits a file during setup or a later write fails, inspect the reported error and the current project state before retrying.
+
+## Understand the whole project
+
+`weave map` groups the admitted files, traces supported calls across boundaries and connects them to checks, decisions, previous investigations and open questions. It works before setup. An area inferred from a path is a navigation aid. People and agents supply responsibilities, obligations and rationale.
+
+```powershell
+& $weave map --stateless
+& $weave map --path src
+& $weave map --gaps
+& $weave map --serve
+```
+
+Open the printed private URL to browse areas, follow callers and dependencies and inspect the sources, contracts, tests and history for each area. The default terminal overview shows up to 32 areas. Use `map --json` for the complete inventory or `map --area ID` for a specific area. The shorter list from `status` is a starting point. Report actual reviews in batches with `finish-init`. Subsequent reviews accumulate and distinguish changed files from untouched ones.
+
+The [map input example](docs/decisions.md#map-a-decision-to-a-subsystem) works with any local workflow. If the repository has AEL, the following Windows example previews its exported declarations in Weave. Run it from the target checkout.
+
+```powershell
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
+ael --version
+$declarations = ael --no-daemon inspect --all --json
+if ($LASTEXITCODE) { throw 'Could not read the architecture' }
+$declarations | & $weave map --stateless --from -
+$declarations | & $weave scan --stateless --from - --anchor 'src/worker.rs#run'
+```
+
+Replace the example anchor with a real file and symbol. Both commands leave project state untouched. The full AEL export includes component and operation bindings, file references, inherited restrictions, conditions and verifier purposes. The smaller `ael map --json` export only supplies an overview. A rule with allowed values is conditional. Verify which values are active before applying it.
+
+After reviewing ownership and missing or omitted references, an authorized caller can save the projection. Run `weave setup` first if the project is unprepared. Use the full snapshot from the preview. For a different existing map, also supply its stored revision using `--replace REVISION`.
+
+```powershell
+$declarations | & $weave map --from - --save --snapshot HASH
+```
+
+If `weave status` flags an earlier map format, refresh from the original declaration source. Earlier maps can lack conditions and component bindings. `weave map --export` emits portable declarations without the review history or captured fingerprints. Review private data before sharing. Weave never starts AEL, runs its verifiers or grants acceptance.
+
+Ordinary scans then bring relevant reported constraints, test references and reachable goals into the first answer. A new task can start with a caller several steps away. Inspect the linked source before acting. Use `weave map --path file` for detail when the brief answer is insufficient.
+
+## During an ordinary request
+
+The existing agent chooses the outcome and scope. A request such as “optimize my game” can start with `weave scan --metric time`. The command accepts no prompt. If the agent already knows the relevant files or symbol, it can start there. A contract, editor selection, trace, source search and test location all use the same interface.
+
+```powershell
+& $weave scan
+& $weave scan --metric time --path src --path runtime
+& $weave scan --metric memory --anchor 'src/catalog.py#load_pages'
+& $weave scan --root examples/parcels --anchor 'checkout.py:10-13'
+```
+
+Choose real project-relative paths. A repeated `--path` sets the entry areas for one comparison. A supported call path may leave the area with every hop cited. Use `--anchor` instead for a single operation or source range. `--metric` accepts `time`, `throughput` or `memory` and is optional. Use `--limit` for one to five findings. A structural lead can identify where to measure without proving the cost.
+
+**An empty finding list can still include one experiment.** For example, a new export needs to preserve the difference between a missing value and a blank label. The [runnable example](tools/check_discovery.py) starts with a plain `weave scan`.
+
+```text
+Experiment · outcome  display passes the result of caption to decorate. Which inputs could become indistinguishable?
+  Verify card.py:3 caption · card.py:1 caption · card.py:3 decorate · card.py:2 decorate
+  Check   Vary one detail that matters. Compare values before caption and at decorate. If the distinction is lost, test branching earlier and preserve required effects.
+```
+
+The example tries both inputs. Exporting the label loses the distinction. Changing the shared conversion breaks the existing display. Exporting the original value preserves both results. Skip a suggested experiment if it cannot change your decision or verification. The agent chooses the outcome and checks the result independently.
+
+**Check who else depends on the work.** In the same script, one caller reads a count and another exports the rows. Removing the rows passes the count test and breaks export. For the same immutable input, producing both results once halves the number of conversions in the example. A shortcut that skips conversion altogether misses invalid input.
+
+**Look for an earlier result.** The example also compares a preview showing `size` and a sender that reserves `octets`. Both use the same calculation. Can the sender supply the preview count before building the text? Try a multibyte character and an invalid byte. Two matching answers can still use the wrong units or hide a decoding error. A [source comparison](docs/architecture.md#comparing-representations) can also point to a read before a conversion or a later copy that gets more expensive after reusing storage.
+
+**Check who needs the data later.** A reader may save an offset and copy bytes so another operation can check them or return an owned value. Can those callers use ranges in the original input? Repeat the check after refilling the input buffer. Measure how long the input must stay alive, including the case where the caller keeps only a few bytes.
+
+Weave uses local syntax trees and bounded comparisons. No language server is required. If a test, trace or profiler already shows what ran, pipe one [workload observation](docs/architecture.md#following-a-workload) to `weave scan --stateless --observe`. A miss can point to another caller or method. A hit can lead to a test of the work a shortcut would discard. Use the same input with `weave what-if --scan --stateless --observe --replace file --with proposal` to check whether a path remains. Measure the changed program independently.
+
+Continue with `weave scan --anchor "file#symbol"` using a relevant caller, callee, test or recorded constraint. An `alternative` points to an existing implementation. A `continue` link shows two calls leading to another entry. Shared helpers, loop calls and verification examples may appear as navigation even when no change is suggested.
+
+Inspect the strongest objection before writing a patch. For example, a map that keeps the last duplicate cannot safely replace a search returning the first. Compare proposals with `weave what-if --scan` on the same scope. A changed evidence ID can mean the code simply moved. The proposal review carries the earlier check and any linked obligations. If an experiment disappears or changes, the optional `replay_experiment` reminder points back to the original check, even with zero findings. Run the relevant checks independently. See `weave guide checks` for [worked examples and optional commands](docs/decisions.md).
+
+Partial coverage describes the checkout. An intact entry can still be usable inside a partially parsed file. The short report identifies a next check when a route stops. For exact locations, `coverage.scope.stops` records unresolved calls and `coverage.scope.gaps` records missing syntax coverage. `coverage.excluded` gives counts by reason without naming rejected inputs. An empty answer never establishes that the work is optimal.
+
+The optional `ask` compatibility command supports text search, diagnostic matching, exact record IDs and branch comparisons. Its word matching can miss a request. Use `scan` for a structured investigation. Agent skills can work without the optional prompt hook.
+
+Use the short answer during the first investigation. It includes the finding ID, locations and any objection and check. Use `--json` for full evidence, fingerprints and recorded relationships.
+
+Use repository-relative paths. Accepted references include `file#symbol`, `file:symbol`, `file#Owner::method`, `file:line`, `file:line-line`, `file#Lstart-Lend` and `file:line:column`. A column selects its line. A missing qualified name cannot redirect the investigation to another operation. Weave can follow a failing assertion or trace a candidate up to two calls past an entry point. Check the inferred bindings before relying on them.
+
+- Rust, Python, JavaScript including JSX, and TypeScript including TSX receive syntax analysis. Weave can follow a direct `self.method()` or `this.method()` on a known owner. A top-level JavaScript or TypeScript callback can be selected by range. Confirm dispatch and actual execution separately.
+- C++ retains text navigation and cached local observations. In addition to unqualified same-owner calls, a matching declaration in a directly shared local header can support a candidate free-function call across files. Check the actual build and linkage. Overloads, macros, complex declarations and parser recovery can leave only text evidence.
+- Other eligible UTF-8 files, including unfamiliar extensions, participate through file paths, labels, exact occurrences and explicit records. A diagnostic in a test-like path establishes an occurrence only.
+- A question with no direct solution can surface a loop, materialization, guard or timing boundary worth measuring. A missing baseline stays outside the findings. An empty answer never blocks the task.
+- Prepared projects can compare relevant local Git branch tips. Force this in a one-shot query with `--branches` or disable it with `--no-branches`. Weave neither fetches nor changes the checkout.
+
+For repeated checks after setup, run `weave ask 'Simplify book_shipping' --root examples/parcels --serve` and reload the printed URL after each edit. A prepared view can keep one source snapshot in memory. Every reload still checks the live files, local exclusions and applicable branch evidence. A new process automatically reconciles the checkout. See [freshness and recovery](docs/architecture.md#freshness-and-recovery) for when reuse is safe.
+
+## See a decision that crosses tasks
+
+A request for a delivery preview can expose a pricing bug. Suppose pricing, restocking and the new preview use one quantity function. It replaces both zero and a missing reading with one. Pricing needs zero to survive. Restocking needs the missing-value default.
+
+Weave traces those paths before an edit. On a fresh project, `setup` and `status` can show up to two live questions under `opportunities`. A scan of the relevant operation can bring the question back. If earlier investigations were explicitly saved, their separate checks, constraints, objections and retry conditions can travel with the finding. Nobody has to assign a common label to those tasks. The connection remains a question about code until someone tests the behavior.
+
+Run `python -B tools/check_discovery.py PATH_TO_WEAVE` for a disposable example. Two proposed edits remove the source pattern. Removing the default breaks restocking. Applying it only to missing counts also preserves a deliberate zero. The script checks the earlier cases and the new previews.
+
+Use `weave impact` to review reported links and live decisions reached by separate recorded goals. A shared call does not prove the same change is right for every caller. Keep scope local, verify each goal independently, and raise any larger product decision separately. Only explicit record commands write investigation history.
+
+## Decide whether a local change could be enough
+
+First check whether the call is necessary. A loop may use the same parameters throughout a batch. An independent early exit may let a caller skip the operation. Compare error timing, output identity and effects before taking the shortcut. For a review, tests of two separate flags can suggest checking what happens together.
+
+A **growth** question asks whether work multiplies as the input grows. For example, each item may search a list that expands on misses. Or an inner loop may revisit a second collection for each outer key. Compare these loops with any competing calls on the same path. Time the step against the whole user operation before editing. Count comparisons at N and 2N, and vary duplicate rates. An index can cost memory, change equality or disturb order. The supplied Python check exercises both a valid shortcut and a rejected one.
+
+If you already have a representative serial measurement, supply the total, the selected step's non-overlapping contribution and the target total, in milliseconds. These are **illustrative values** for the example.
+
+```powershell
+& $weave scan --root examples/parcels --anchor 'rates.py#carrier_rate' --serial-ms '2000,80,1000' --stateless
+```
+
+Removing the entire 80 ms step would leave 1,920 ms. At least 920 ms must come from elsewhere if other costs stay fixed. Parallel overlap or a design that changes other stages requires a different measurement. Weave never estimates elapsed time from code or prompt wording.
+
+## What survives a restart
+
+A prepared checkout keeps a rebuildable source index in `.weave/graph.v1`. Explicitly retained investigation reports are separate in `.weave/records.v1.json`. A new scan joins the current locations to the most recent applicable evidence for each intent. A changed source, premise or test can require a recheck without changing independent guarantees. Select a linked goal in the offline Workbench to see its intent, architecture, behavior, reasoning and checks. Select the live investigation to trace back.
+
+Setup alone cannot know why a decision was made. An authorized agent can retain it with `remember`. Ordinary queries never automatically record a prompt, turn a suggestion into a decision or certify a test. Stateless operation bypasses all project storage.
+
+## Keep a finding and revisit it
+
+The optional commands below write explicit local records in the example checkout. These records are reports. Each requires an independent check.
+
+```powershell
+$sample = 'examples/parcels'
+& $weave setup --root $sample
+& $weave remember 'share booking and quotation' --root $sample --at checkout.py:book_shipping --test test_checkout.py:test_denied_before_weighing --blocker 'booking rejects unverified accounts first' --alternative 'share only the rate calculation' --caveat 'priority pricing differs' --revisit 'booking policy moves' --check 'try an unverified zero-weight booking'
+& $weave ask 'Review the booking boundary' --root $sample --anchor checkout.py
+& $weave memories --root $sample --json
+& $weave impact --root $sample
+```
+
+Use `--at path`, `--at path:12-17`, `--at path:@unique_text` or `--at path:symbol`. Repeat `--at` and `--test` for up to eight total anchors. A changed input reopens the check. A missing or ambiguous anchor withholds the conclusion. `impact` follows explicit links between goals and a shared premise, even if the reasons are worded differently. An unlinked exact report match is labeled separately. `forget ID` removes one record.
+
+For a retained serial observation, use `remember` with `--serial-ms`, one timed `--at` and at least one `--test` workload reference. Changing a cited input withdraws the calculation. Ordinary retrieval uses the newest observation for a given goal, source, measure and workload. Older observations remain available by record ID.
+
+## Close a recheck
+
+Use `weave impact` to identify the affected goals. Read their individual IDs with `weave memories` and take the snapshot from `weave status` before running the checks. Test each goal separately. With permission, save the actual result for that goal. For example, after checking a retry against a clean rebuild, substitute the record ID, snapshot and test reference below.
+
+```powershell
+weave recheck RECORD_ID --snapshot HASH --passed "The retry matched a clean rebuild" --test tests.py:test_retry
+```
+
+Use `--failed "what failed"` for a failure. Weave records the observation without running commands. A pass closes that reminder while the cited inputs match. A failed check stays open. Changes to a watched source or test reopen the affected goal. Live findings remain visible.
+
+Use `--at` and `--test` to watch additional dependencies. Later attempts retain these references unless you explicitly use `--replace-support`. Original references always stay in scope. Inspect the history with `weave memories` or the latest result with `weave ask --anchor RECORD_ID`.
+
+## Trace an opportunity across goals
+
+A goal can be as small as one outcome and one `--at` location. Supply only what you can support. Weave keeps four kinds of knowledge separate.
+
+| Foundation | What to supply |
+| --- | --- |
+| Intent | The outcome, a stable `--intent-id`, a guarantee with `--must-hold` and optionally its source with `--intent-at`. Name the objective with `--may-improve` and the quantity to observe with `--measure`. |
+| Architecture | The component, boundary, interface or state described by `--architecture` and the primary `--at` inputs. |
+| Behavior | What a path actually does, including a failure case, with `--behavior` and `--behavior-at`. Link checks separately with `--test`. |
+| Reasoning | A decision and its rationale with `--decision` and `--because`. Add an assumption ID with `--premise`, its source with `--premise-at`, and objections or alternatives when useful. |
+
+These two hypotheses about the parcel fixture depend on the same rate calculation. Run them after the example setup above.
+
+```powershell
+& $weave remember 'Offer a priority quote' --root $sample --intent-id priority-quote --at checkout.py --architecture 'Quote and booking share the rate helper' --must-hold 'Standard estimates keep their price' --intent-at test_checkout.py:test_estimate_is_standard --may-improve 'Quote coverage' --measure 'Price difference in cents' --behavior 'Estimates choose the standard rate' --behavior-at checkout.py:estimate_shipping --premise rate-selection --premise-at rates.py:carrier_rate --because 'The caller currently fixes the shipping class' --test test_checkout.py:test_estimate_is_standard --check 'Compare both rates at 500 and 501 grams'
+& $weave remember 'Explain booking charges' --root $sample --intent-id explain-booking --at checkout.py --architecture 'The booking path delegates pricing' --must-hold 'Reject unverified bookings first' --intent-at checkout.py:1 --behavior 'A verified booking selects priority' --behavior-at checkout.py:book_shipping --premise rate-selection --premise-at rates.py:carrier_rate --because 'The surcharge is inside the calculator' --test test_checkout.py:test_denied_before_weighing --check 'Verify the denial and the priority surcharge'
+& $weave ask 'Review pricing' --root $sample --anchor rate-selection --json
+& $weave impact --root $sample --serve
+```
+
+A proposal that changes just `rates.py:carrier_rate` reopens the two questions while leaving the separate operation and test inputs intact. An unchanged assertion is still only a reference until someone runs the check. See [how the typed links work](docs/architecture.md#four-foundations).
+
+## Compare and inspect
+
+```powershell
+& $weave scan --root examples/parcels --serve
+```
+
+Open the printed loopback URL. In this example, select the guard in `book_shipping` and follow the call to `carrier_rate`. The second caller passes a different priority and has no matching local guard. Select **Check** to see how to test the proposed reuse. The cited assertions are starting points. Weave has not run them.
+
+- **Graph** shows relationships. Select a connection for its meaning and supporting locations. **Trace** highlights connected evidence without rearranging the graph. A dashed name match still needs a binding check.
+- **Outline** lists the same locations. Text matches and single locations open here. The inspector shows the selected symbol, location and evidence type. The information button beside a location opens the full fingerprint and revision.
+- Press **Ctrl+K** or **⌘K** to find a file, symbol or finding. Use **J** and **K** to move between findings, **N** and **P** for sources, and **?** for shortcuts. Back and Forward retrace selections. The copy button gives you a local `--anchor` value, or a location with the branch and revision for another checkout.
+
+Reload an ordinary task view to query the current checkout again. The page flags a changed snapshot or a missing linked finding. Press **Ctrl+C** to stop. `--once` stops after the first successful page request. A busy `--port` falls back to an available port.
+
+`what-if` accepts a complete replacement for one eligible source through stdin or `--with FILE`. The proposal is evaluated in memory against the same retained reports. It leaves source, index and records untouched. The comparison is a fixed pair of snapshots and cannot predict runtime behavior. Switch between **Current checkout** and **Proposed replacement** to follow the same saved decision. Select its premise to see the reason for the decision. A changed premise can reopen the question even while the evidence for a guarantee remains unchanged.
+
+```powershell
+& $weave what-if --scan --anchor 'checkout.py#book_shipping' --root examples/parcels --replace checkout.py --with .\proposal.py --serve
+& $weave scan --root examples/parcels --html | Set-Content -Encoding utf8 .\shipping-review.html
+```
+
+Replace `.\proposal.py` with your candidate file. `--html` writes a single offline document to stdout. Reports and exports may contain private paths and explicit observations. Keep them local.
+
+## Development and limits
+
+See [the evidence model and command contract](docs/architecture.md) and [verification and measurements](docs/verification.md). Run `cargo test --locked`, `cargo fmt --check`, and `cargo clippy --locked --all-targets -- -D warnings`. The four example checks run with `python -B -m unittest discover -s examples/parcels`.
+
+This build has no performance or productivity guarantee. It does not execute suggested experiments, infer missing business requirements, inspect unrelated repositories or accept a change on anyone's behalf.

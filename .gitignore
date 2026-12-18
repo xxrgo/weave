@@ -1,0 +1,24 @@
+# Only the distributable project belongs at the root.
+/*
+!/.gitignore
+!/.gitattributes
+!/.weaveignore
+!/Cargo.toml
+!/Cargo.lock
+!/README.md
+!/LICENSE*
+!/docs/
+!/examples/
+!/skills/
+!/src/
+!/tests/
+!/tools/
+
+# Local files below the source directories
+**/__pycache__/
+*.py[cod]
+.env
+.env.*
+*.log
+*.tmp
+*.zip
