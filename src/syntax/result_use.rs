@@ -1,4 +1,4 @@
-//! Trace the final value back through one expression or one adjacent binding.
+//! Trace the final value and one producer input through adjacent bindings.
 //! Do not rely on the order of nested calls in the flat call list.
 use super::{
     Lang, Node,
@@ -49,6 +49,88 @@ fn binding<'t>(stmt: Node<'t>, name: &str, src: &str) -> Option<Node<'t>> {
     let left = field(assignment, lhs)?;
     (left.kind() == "identifier" && code(left, src) == name).then_some(())?;
     peel(field(assignment, rhs)?)
+}
+
+/// An adjacent consumer can see both the input and a derived value, even
+/// when its output goes to a local instead of a return. Store only the
+/// index of the second call. Reuse the already captured names and sites.
+pub(super) fn shared_read(
+    node: Node,
+    args: &[Node],
+    body: usize,
+    src: &str,
+    previous: &[crate::facts::Call],
+) -> Option<usize> {
+    let [a, b] = args else { return None };
+    if [*a, *b]
+        .iter()
+        .any(|n| n.kind() != "identifier" || n.byte_range().len() > 72)
+        || code(*a, src) == code(*b, src)
+        || callee(node)?.kind() != "identifier"
+    {
+        return None;
+    }
+    let parent = node.parent()?;
+    let stmt = match parent.kind() {
+        "assignment" | "variable_declarator" => {
+            let outer = parent.parent()?;
+            if only(outer)? != parent
+                || !matches!(
+                    outer.kind(),
+                    "expression_statement" | "lexical_declaration" | "variable_declaration"
+                )
+            {
+                return None;
+            }
+            outer
+        }
+        "return_statement" | "expression_statement" | "let_declaration" => parent,
+        "block" => node,
+        _ => return None,
+    };
+    if stmt.parent()?.id() != body {
+        return None;
+    }
+    let (first, input) = binding(stmt, code(*a, src), src)
+        .map(|v| (v, *b))
+        .or_else(|| binding(stmt, code(*b, src), src).map(|v| (v, *a)))?;
+    if callee(first)?.kind() != "identifier" || first.byte_range().len() > 4096 {
+        return None;
+    }
+    let list = field(first, "arguments")?;
+    if list.named_child_count() > 16 {
+        return None;
+    }
+    let mut supplied = super::named_args(list);
+    let raw = supplied.next()?;
+    if raw.kind() != "identifier" || code(raw, src) != code(input, src) {
+        return None;
+    }
+    for arg in supplied {
+        let value = if arg.kind() == "keyword_argument" {
+            field(arg, "value")?
+        } else {
+            arg
+        };
+        if !matches!(
+            value.kind(),
+            "identifier" | "true" | "false" | "integer" | "number" | "none"
+        ) {
+            return None;
+        }
+    }
+    let prev = previous.last()?;
+    let first = callee(first)?;
+    let second = callee(node)?;
+    if prev.name != code(first, src)
+        || prev.line != start_line(first)
+        || prev.args.first()? != code(input, src)
+        || prev.name == code(second, src)
+        || prev.line >= start_line(second)
+    {
+        return None;
+    }
+    Some(previous.len())
 }
 
 // A prior write can change the receiver or replace the method with a
@@ -134,6 +216,21 @@ pub(super) fn method_binding(node: Node, src: &str) -> Option<MethodBinding> {
     })
 }
 
+/// A direct call or the immediately preceding assignment can establish one
+/// earlier input. Never walk past an intervening statement or join by name.
+fn earlier(producer: Node, stmt: Node, assigned: bool, src: &str) -> Option<(String, u32)> {
+    let arg = peel(only(field(producer, "arguments")?)?)?;
+    if arg.kind() != "identifier" {
+        return call(arg, src);
+    }
+    let at = if assigned {
+        statement(stmt.prev_named_sibling()?)?
+    } else {
+        stmt
+    };
+    call(binding(at, code(arg, src), src)?, src)
+}
+
 pub(super) fn observe(node: Node, src: &str, lang: Lang) -> Option<Handoff> {
     let body = field(node, "body")?;
     let block = matches!(body.kind(), "statement_block" | "block");
@@ -195,13 +292,17 @@ pub(super) fn observe(node: Node, src: &str, lang: Lang) -> Option<Handoff> {
         (first, at, OutputUse::Argument(name))
     };
     let value = peel(input)?;
-    let producer = if block && value.kind() == "identifier" {
+    let assigned = block && value.kind() == "identifier";
+    let producer = if assigned {
         binding(stmt, code(value, src), src)?
     } else {
         value
     };
     Some(Handoff {
         producer: call(producer, src)?,
+        input: matches!(output, OutputUse::Argument(_))
+            .then(|| earlier(producer, stmt, assigned, src))
+            .flatten(),
         line,
         output,
     })

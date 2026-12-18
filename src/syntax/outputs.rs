@@ -90,7 +90,7 @@ pub(super) fn forwarding(node: Node, src: &str) -> Option<Vec<u32>> {
 // The enclosing use (return, assignment, inline projection, etc.) has no
 // bearing on how the arguments bind. Keep this fact on the call itself.
 pub(super) fn keywords(args: &[Node], src: &str) -> Option<Box<KeywordArgs>> {
-    if args.len() >= MAX_ARGS {
+    if args.len() > 16 {
         return Some(Box::new(KeywordArgs::Unsupported));
     }
     let mut names = vec![];
@@ -106,6 +106,12 @@ pub(super) fn keywords(args: &[Node], src: &str) -> Option<Box<KeywordArgs>> {
             _ if !names.is_empty() => return Some(Box::new(KeywordArgs::Unsupported)),
             _ => {}
         }
+    }
+    if args.len() >= MAX_ARGS {
+        return Some(Box::new(KeywordArgs::Wide {
+            positional: args.len() - names.len(),
+            names,
+        }));
     }
     (!names.is_empty()).then(|| Box::new(KeywordArgs::Named(names)))
 }

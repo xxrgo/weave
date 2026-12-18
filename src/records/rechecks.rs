@@ -38,6 +38,7 @@ impl Receipt {
         self.inputs.len() >= record.anchors.len()
             && self.inputs.iter().zip(&record.anchors).all(|(a, b)| {
                 a.follow == b.follow
+                    && a.handoff == b.handoff
                     && a.check == b.check
                     && a.path == b.path
                     && a.selector == b.selector
@@ -66,13 +67,17 @@ impl Receipt {
             if changed && state != "unresolved" {
                 state = "changed";
             }
-            site.role = match (changed, input.check) {
-                (true, true) => "changed_check",
-                (true, false) => "changed_input",
-                (false, true) => "rechecked_check",
-                (false, false) => "rechecked_input",
-            }
-            .into();
+            site.role = if let Some(part) = input.handoff_role() {
+                format!("{}_{part}", if changed { "changed" } else { "rechecked" })
+            } else {
+                match (changed, input.check) {
+                    (true, true) => "changed_check",
+                    (true, false) => "changed_input",
+                    (false, true) => "rechecked_check",
+                    (false, false) => "rechecked_input",
+                }
+                .into()
+            };
             evidence.push(site);
         }
         // This ID identifies the observation, not the current state.
@@ -283,6 +288,7 @@ pub(crate) fn record(
             {
                 inputs.push(Anchor {
                     follow: None,
+                    handoff: None,
                     path,
                     selector: selector.into(),
                     check,

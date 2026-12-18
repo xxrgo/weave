@@ -23,6 +23,8 @@ pub struct Declaration {
     pub premise_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alternative_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff_at: Option<String>,
     pub behavior_at: Option<String>,
     pub intent_at: Option<String>,
     pub inputs: Vec<usize>,
@@ -49,6 +51,7 @@ impl Declaration {
             &self.behavior_at,
             &self.intent_at,
             &self.alternative_at,
+            &self.handoff_at,
         ]
         .into_iter()
         .flatten()
@@ -114,6 +117,7 @@ impl Record {
         for p in [
             &mut declaration.premise_at,
             &mut declaration.alternative_at,
+            &mut declaration.handoff_at,
             &mut declaration.behavior_at,
             &mut declaration.intent_at,
         ]
@@ -173,6 +177,7 @@ impl Record {
         let declaration = self.declaration.as_ref();
         let behavior = declaration.and_then(|d| self.index_of(d.behavior_at.as_deref()?));
         let guarantee = declaration.and_then(|d| self.index_of(d.intent_at.as_deref()?));
+        let caller = declaration.and_then(|d| self.index_of(d.handoff_at.as_deref()?));
         let premise = self.premise().map(|(_, i)| i);
         let alternative = self.alternative_index();
         let slots = self
@@ -183,8 +188,12 @@ impl Record {
                 let (mut e, digest) = a.current(snapshot)?;
                 let kind = if a.check {
                     "check"
+                } else if let Some(role) = a.handoff_role() {
+                    role
                 } else if a.follow.is_some() {
                     "dependency"
+                } else if Some(i) == caller {
+                    "handoff"
                 } else if Some(i) == alternative {
                     "alternative"
                 } else if Some(i) == premise {

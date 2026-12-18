@@ -630,9 +630,12 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
   }
   function normTiming(v) {
     const t=obj(v);
-    const data=[t.total_us,t.part_us,t.target_us,t.floor_us,t.outside_needed_us,t.evidence_index];
-    if (!data.every(n=>Number.isSafeInteger(n)&&n>=0) || !t.total_us || !t.target_us ||
-        t.total_us-t.part_us!==t.floor_us || Math.max(0,t.floor_us-t.target_us)!==t.outside_needed_us) return null;
+    const data=[t.total_us,t.part_us,t.floor_us,t.evidence_index];
+    if (!data.every(n=>Number.isSafeInteger(n)&&n>=0) || !t.total_us ||
+        t.total_us-t.part_us!==t.floor_us) return null;
+    if (t.target_us===undefined) return t.outside_needed_us===undefined?t:null;
+    if (!Number.isSafeInteger(t.target_us) || t.target_us<=0 ||
+        Math.max(0,t.floor_us-t.target_us)!==t.outside_needed_us) return null;
     return t;
   }
   function normOutputs(raw) {
@@ -954,6 +957,12 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
       filename_occurrence:'Filename match',recorded_architecture:'Architecture',recorded_premise:'Premise',
       recorded_alternative:'Prior option',recorded_dependency:'Watched dependency',
       changed_alternative:'Changed option',changed_dependency:'Changed dependency',
+      recorded_handoff:'Watched caller',changed_handoff:'Changed caller',
+      recorded_upstream:'Earlier input',changed_upstream:'Changed earlier input',
+      recorded_producer:'Watched producer',recorded_consumer:'Watched reader',
+      first_prefix:'First input limit',second_prefix:'Second input limit',
+      input_again:'Input and earlier result',first_gate:'First path',nested_gate:'Choice within path',
+      later_call:'Next call',other_gate:'Other path',other_condition:'Other condition',
       returned_call:'Returned call',returned_definition:'Returned operation',
       recorded_behavior:'Behavior',recorded_guarantee:'Guarantee',recorded_check:'Check'
     };
@@ -2193,18 +2202,23 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
   function timing(f) {
     const t=f.timing;
     if (!t || !f.evidence[t.evidence_index]) return null;
-    const ms=n=>(n/1000).toFixed(3).replace(/\.?0+$/,'')+' ms';
-    const floor=h('div',{class:'timing-floor'}), target=h('div',{class:'timing-target'});
+    const decimal=n=>(n/1000n)+('.'+String(n%1000n).padStart(3,'0')).replace(/\.?0+$/,'');
+    const ms=n=>decimal(BigInt(n))+' ms';
+    const targeted=t.target_us!==undefined;
+    const floor=h('div',{class:'timing-floor'}), target=targeted?h('div',{class:'timing-target'}):null;
     floor.style.width=t.floor_us/t.total_us*100+'%';
-    target.style.left=Math.min(100,t.target_us/t.total_us*100)+'%';
-    const reason=t.outside_needed_us?ms(t.outside_needed_us)+' must come from outside this step.':
+    if(target) target.style.left=Math.min(100,t.target_us/t.total_us*100)+'%';
+    const reason=!targeted ? (t.floor_us ?
+      'At most '+decimal((1000n*BigInt(t.total_us)-1n)/BigInt(t.floor_us)+1n)+'× the original rate. A split alone cannot locate the remaining work.' :
+      'Zero remaining time gives no finite speedup bound.') :
+      t.outside_needed_us?ms(t.outside_needed_us)+' must come from outside this step.':
       t.total_us<=t.target_us?'The reported workload already meets the target.':'The arithmetic alone cannot establish a speedup.';
     return h('section',{class:'timing','aria-label':'Reported serial timing'},
       h('h3',null,'Reported serial timing'),
       btn('timing-source','Inspect timed source',()=>select(t.evidence_index),loc(f.evidence[t.evidence_index]),'mono'),
       h('div',{class:'timing-track','aria-hidden':'true'},floor,target),
       h('dl',{class:'info'},field('Total',ms(t.total_us)),field('Selected step',ms(t.part_us)),
-        field('If skipped',ms(t.floor_us)),field('Target',ms(t.target_us))),
+        field('If skipped',ms(t.floor_us)),targeted?field('Target',ms(t.target_us)):null),
       h('p',{class:t.outside_needed_us?'guard':''},reason),
       h('p',{class:'small'},'Assumes one critical path, no overlap and no change in other work.'));
   }

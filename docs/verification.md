@@ -45,6 +45,10 @@ Windows x86-64, Rust 1.96.0 and Python 3.13.1. The functional suite passed 553 R
 | First ordinary request | Fresh checkout, direct JSON and terminal queries, same prompt after an edit, ordinary and exaggerated wording, diagnostic and path anchors, and evidence against apparent duplicate work |
 | Experiment with zero findings | Returned fields, collection construction, direct callers, aliases, condition and loop controls, comment-only edits, changed imports, withheld inputs and offline views with and without a selected definition |
 | Workload observations | Caller-specific counts, stale snapshots, invalid fields, excluded sources, missed methods, Python overrides, proposal replay and agreement between prepared and stateless runs |
+| Serial bounds | Zero and full contributions, exact limits, absent and supplied targets, named observation fields, stale workloads, failed measurements and baseline-only proposal comparisons |
+| Earlier decisions | A replacement can pass the first check while losing a reader's input. Tests cover consecutive calls, keyword-only signatures, redirected bindings, unrelated changes, reversion and unresolved evidence. |
+| Conditional paths and bounded reads | Compare a working case and a failing case on the original path. Exercise two different input limits, unrelated slices, stale decisions and a current comparison alongside a reopened check. |
+| Project executable | Explicit installation, empty search path, relocation, paths with spaces, preservation of different files and edited routing text |
 | Other callers | A second field from a shared producer, opposite flags, nested conditions, control and reassignment cases in Python, Rust and TypeScript, plus a shared edit that leaves the question in place |
 | Comparing representations | Distinct field names, bound calculations and decoys, first-use order, storage reuse and later copies, reading before conversion, normalization, selection, and changes to a cited alternative |
 | Retained state | Saved offsets, distinct suffix readers, changed storage and bounds, method replacement and uncertain dispatch after an instance dictionary changes |

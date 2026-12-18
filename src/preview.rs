@@ -98,7 +98,7 @@ fn replay_experiment(
     if before.reported.is_some() {
         return Some(ExperimentReplay {
             reason: "baseline_observation",
-            next: "Counts apply only to the baseline. Remeasure the proposed path on the same workload. Check whether the work moved, including setup, rejection and deferred effects.",
+            next: "Counts apply only to the baseline. Remeasure the proposed path and any timing on the same workload. Check whether work moved to setup, rejection or deferred effects.",
         });
     }
     let Some(selected) = after
@@ -141,6 +141,9 @@ fn replay_experiment(
                         | "selector_call"
                         | "ordered_input"
                         | "composed_call"
+                        | "input_call"
+                        | "input_again"
+                        | "first_gate"
                 )
             }) && original
                 .evidence
@@ -601,7 +604,11 @@ pub fn compare(root: &Path, request: Request) -> Result<Comparison> {
     }
     let (base, scan) = workspace::focused(root, workspace::DEFAULT_FILES, cache, &priority);
     let proposed = overlay(&base, scan, &path, replacement)?;
+    let timing = sample.as_ref().and_then(|v| v.timing(&task));
     let observed = sample.map(|v| v.join(&base, &task)).transpose()?;
+    let bound = timing
+        .map(|(target, t)| records::timed_source(&base, &target, t))
+        .transpose()?;
     let supplied = if let Some(file) = request.from.as_deref() {
         let mut input = crate::initialization::catalog::supplied(file)?;
         input.transient = true;
@@ -615,8 +622,23 @@ pub fn compare(root: &Path, request: Request) -> Result<Comparison> {
     };
     let ask = |s: &Snapshot, mode: &str| {
         let mut coverage = s.coverage.clone();
-        let hits =
+        let mut hits =
             crate::investigate_snapshot(s, &task, request.limit as usize, &records, &mut coverage);
+        if s.id == base.id {
+            if let Some(observation) = &bound {
+                crate::lead_with_bound(&mut hits, observation.clone(), request.limit);
+            }
+        } else {
+            // Even an unchanged function can run under different conditions
+            // in a proposal. Preserve the record and its selective standing,
+            // but display elapsed bounds only alongside the baseline.
+            for h in &mut hits {
+                h.time_bound = None;
+                for link in &mut h.connections {
+                    link.time_bound = None;
+                }
+            }
+        }
         let unavailable = supplied.is_err();
         if unavailable {
             coverage.note("architecture map unavailable");
@@ -648,6 +670,8 @@ pub fn compare(root: &Path, request: Request) -> Result<Comparison> {
             && let Some(probe) = crate::query::observed::proposal(&base, s, &task, question)
         {
             report.investigation = Some(probe);
+        } else if let Some(q) = crate::query::remaining::timed(s, &task, &report) {
+            report.investigation = Some(q);
         }
         crate::query::probe::missing(report, &task)
     };

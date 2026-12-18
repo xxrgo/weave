@@ -211,6 +211,7 @@ fn collects(g: &Graph<'_>, site: Site, name: &str, line: u32) -> bool {
 enum Comparison {
     Replay,
     Effect,
+    Conditions,
     Transform,
     Narrow,
     Direct,
@@ -545,6 +546,13 @@ pub(super) fn attach(
     report: &mut Report,
 ) {
     let Some(scope) = &task.scope else { return };
+    if selected.is_none()
+        && task.anchor.is_none()
+        && let Some(q) = super::remaining::revisit(snapshot, task, report)
+    {
+        report.investigation = Some(q);
+        return;
+    }
     if super::inputs::present(snapshot, task, selected)
         && let Some(question) = super::inputs::find(&Graph::new(snapshot), task, selected, None)
     {
@@ -598,9 +606,47 @@ pub(super) fn attach(
     }
     let mut best = None;
     let mut handoffs = 96;
+    let mut contrasts = 64;
     let mut controls = 256;
     let mut consider = |site| {
         let f = g.function(site);
+        if selected.is_none_or(|s| s == site)
+            && f.decisions.len() >= 4
+            && !f.exits.is_empty()
+            && contrasts > 0
+        {
+            let rank = (
+                Comparison::Conditions,
+                selected.is_some(),
+                false,
+                false,
+                false,
+                false,
+            );
+            if best.as_ref().is_none_or(|r| &rank > r) {
+                contrasts -= 1;
+                if let Some(q) = super::modes::find(g, site, task) {
+                    best = Some(rank);
+                    report.investigation = Some(q);
+                }
+            }
+        }
+        if selected.is_none_or(|s| s == site) && !f.shared_reads.is_empty() {
+            let rank = (
+                Comparison::Transform,
+                selected.is_some(),
+                true,
+                false,
+                false,
+                false,
+            );
+            if best.as_ref().is_none_or(|r| &rank > r)
+                && let Some(question) = super::remaining::shared(g, site, task)
+            {
+                best = Some(rank);
+                report.investigation = Some(question);
+            }
+        }
         if f.calls.is_empty()
             || f.calls.len() > routes::BREADTH
             || !label(&f.name)
@@ -677,7 +723,10 @@ pub(super) fn attach(
         }
         let mut examples = None;
         for (function, f) in doc.entry.syntax.functions.iter().enumerate() {
-            if f.handoff.is_none() && !f.calls.iter().any(|c| c.returned || c.standalone)
+            if (f.decisions.len() < 4 || f.exits.is_empty())
+                && f.shared_reads.is_empty()
+                && f.handoff.is_none()
+                && !f.calls.iter().any(|c| c.returned || c.standalone)
                 || task.anchor.is_none()
                     && scope.paths.is_empty()
                     && examples

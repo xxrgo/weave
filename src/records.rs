@@ -7,6 +7,7 @@ pub mod links;
 pub mod rechecks;
 pub mod storage;
 use crate::{
+    facts::HandoffPart,
     model::{Coverage, Evidence, Finding, MAX_EVIDENCE, compact},
     query::{path_matches, text::occurrences},
     snapshot::{Document, Snapshot},
@@ -19,6 +20,8 @@ use serde::{Deserialize, Serialize};
 struct Anchor {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     follow: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    handoff: Option<HandoffPart>,
     path: String,
     selector: String,
     check: bool,
@@ -118,14 +121,28 @@ fn bind(snapshot: &Snapshot, path: &str, selector: &str) -> Option<(Evidence, St
 }
 
 impl Anchor {
+    fn handoff_role(&self) -> Option<&'static str> {
+        Some(match self.handoff? {
+            HandoffPart::Upstream => "upstream",
+            HandoffPart::Producer => "producer",
+            HandoffPart::Consumer => "consumer",
+        })
+    }
+
     /// Re-resolve the selected call position on this exact snapshot.
     /// Switching modules matters even when both bodies are byte-identical.
     fn current(&self, snapshot: &Snapshot) -> Option<(Evidence, String)> {
-        let Some(depth) = self.follow else {
+        let (path, name) = if let Some(part) = self.handoff {
+            let (_, path, name) =
+                crate::query::remaining::bindings(snapshot, &self.path, &self.selector)?
+                    .into_iter()
+                    .find(|(role, _, _)| *role == part)?;
+            (path, name)
+        } else if let Some(depth) = self.follow {
+            crate::query::reach::returned(snapshot, &self.path, &self.selector, depth)?
+        } else {
             return bind(snapshot, &self.path, &self.selector);
         };
-        let (path, name) =
-            crate::query::reach::returned(snapshot, &self.path, &self.selector, depth)?;
         let (e, digest) = bind(snapshot, &path, &name)?;
         let key = serde_json::to_vec(&(path, name, digest)).ok()?;
         Some((e, blake3::hash(&key).to_hex().to_string()))
@@ -197,6 +214,7 @@ pub fn capture(
             let (_,digest)=bind(snapshot,&path,selector).context("anchor missing, excluded or ambiguous. Use path, path:line-line, path:@text or path:symbol")?;
             anchors.push(Anchor {
                 follow: None,
+                handoff: None,
                 path,
                 selector: selector.into(),
                 check,
@@ -224,6 +242,45 @@ pub fn capture(
 }
 
 impl Record {
+    /// Bind only an explicit, supported handoff. Reserve evidence for every
+    /// stage or reject the whole watch before writing a partial record.
+    pub fn watch_handoff(mut self, snapshot: &Snapshot) -> Result<Self> {
+        let Some(owner) = self
+            .declaration
+            .as_ref()
+            .and_then(|d| d.handoff_at.as_deref())
+        else {
+            return Ok(self);
+        };
+        let (path, selector) = owner
+            .split_once(':')
+            .context("watch one caller by file#symbol")?;
+        let steps = crate::query::remaining::bindings(snapshot, path, selector)
+            .context("cannot resolve this handoff. Select a caller passing a result directly to a reader or cite the inputs with --at")?;
+        ensure!(
+            self.anchors.len() + steps.len() <= MAX_EVIDENCE,
+            "watch would exceed the eight evidence inputs"
+        );
+        for (part, _, _) in steps {
+            let mut anchor = Anchor {
+                path: path.into(),
+                selector: selector.into(),
+                handoff: Some(part),
+                follow: None,
+                check: false,
+                digest: String::new(),
+            };
+            anchor.digest = anchor
+                .current(snapshot)
+                .context("unresolved handoff dependency")?
+                .1;
+            self.anchors.push(anchor);
+        }
+        self.id = self.fingerprint()?;
+        ensure!(self.valid(), "invalid handoff evidence");
+        Ok(self)
+    }
+
     pub fn watch(mut self, snapshot: &Snapshot, depth: u8) -> Result<Self> {
         if depth == 0 {
             return Ok(self);
@@ -291,14 +348,24 @@ impl Record {
             && (self.check.is_empty() || valid(&self.check, 240))
             && self.declaration.as_ref().is_none_or(|d| d.valid_for(self))
             && self.anchors.iter().enumerate().all(|(i, a)| {
-                a.follow.is_none_or(|depth| {
-                    (1..=2).contains(&depth)
-                        && !a.check
-                        && self.alternative_index().is_some_and(|slot| {
-                            let root = &self.anchors[slot];
-                            slot < i && a.path == root.path && a.selector == root.selector
-                        })
-                })
+                (a.handoff.is_none()
+                    || (!a.check
+                        && a.follow.is_none()
+                        && self
+                            .declaration
+                            .as_ref()
+                            .and_then(|d| d.handoff_at.as_deref())
+                            .is_some_and(|value| {
+                                value.split_once(':') == Some((&a.path, &a.selector))
+                            })))
+                    && a.follow.is_none_or(|depth| {
+                        (1..=2).contains(&depth)
+                            && !a.check
+                            && self.alternative_index().is_some_and(|slot| {
+                                let root = &self.anchors[slot];
+                                slot < i && a.path == root.path && a.selector == root.selector
+                            })
+                    })
             })
             && !self.anchors.is_empty()
             && self.anchors.len() <= MAX_EVIDENCE
@@ -405,7 +472,7 @@ fn recall_grouped(
             let inputs = note
                 .anchors
                 .iter()
-                .map(|a| (&a.path, &a.selector, a.check))
+                .map(|a| (&a.path, &a.selector, a.check, a.handoff_role()))
                 .collect::<Vec<_>>();
             if !timed.insert((note.intent_id().0, &d.inputs, &d.measure, inputs)) {
                 continue;
@@ -523,11 +590,23 @@ fn recall_grouped(
         } else {
             format!("Reported blocker — {}", note.blocker)
         };
+        let mut append = |part: &str| {
+            if !objection.is_empty() {
+                if !objection.ends_with(['.', '?', '!']) {
+                    objection.push('.');
+                }
+                objection.push(' ');
+            }
+            objection.push_str(part);
+        };
         if let Some(caveat) = &note.caveat {
-            objection.push_str(&format!(". {caveat}"));
+            append(caveat);
         }
         if let Some(condition) = &note.revisit {
-            objection.push_str(&format!(". Revisit when {condition}."));
+            append(&format!("Revisit when {}", condition));
+            if !objection.ends_with(['.', '?', '!']) {
+                objection.push('.');
+            }
         }
         let shared = impact::related(groups, note);
         let alternative = if let Some(group) = &shared {
@@ -548,8 +627,13 @@ fn recall_grouped(
             .declaration
             .as_ref()
             .and_then(|d| Some(d.serial?.bound(*d.inputs.first()?)));
-        let stale_timing = changed || resolved.original_state() != "unchanged";
-        if stale_timing && timing.is_some() {
+        let stale_timing =
+            note.history.unavailable || changed || resolved.original_state() != "unchanged";
+        if note.history.unavailable && timing.is_some() {
+            objection.push_str(
+                " Recheck history is unavailable. Re-establish the timing before relying on it.",
+            );
+        } else if stale_timing && timing.is_some() {
             objection.push_str(
                 " A timing input changed. Re-establish the baseline before using the prior bound.",
             );

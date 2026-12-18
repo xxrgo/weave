@@ -165,6 +165,33 @@ pub(super) fn parameters(node: Node, src: &str) -> Option<Vec<String>> {
     Some(names)
 }
 
+/// Preserve the positional boundary and required slots without making
+/// existing positional analyses accept keyword-only arguments.
+pub(super) fn keyword_only(node: Node) -> Option<(usize, u32)> {
+    if node.parent()?.kind() != "module" || node.child(0)?.kind() == "async" {
+        return None;
+    }
+    let params = field(node, "parameters")?;
+    if params.named_child_count() > 32 || params.byte_range().len() > 4096 {
+        return None;
+    }
+    let mut cursor = params.walk();
+    let (mut required, mut count, mut positional) = (0u32, 0usize, None);
+    for p in params.named_children(&mut cursor).filter(|p| !p.is_extra()) {
+        match p.kind() {
+            "keyword_separator" if positional.is_none() => {
+                positional = Some(count);
+                continue;
+            }
+            "identifier" | "typed_parameter" => required |= 1 << count,
+            "default_parameter" | "typed_default_parameter" => (),
+            _ => return None,
+        }
+        count += 1;
+    }
+    Some((positional?, required))
+}
+
 pub(super) fn signature(node: Node, lang: Lang, src: &str, member: bool) -> Option<Signature> {
     let mut parent = node.parent()?;
     let mut parameters = parameters(node, src)?;

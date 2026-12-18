@@ -47,6 +47,8 @@ struct Guide {
 fn previous_release(name: &str, hash: blake3::Hash) -> bool {
     let allowed: &[&str] = match name {
         "weave-init" => &[
+            "93f0cdc2cc36e76c9b18f234b601822ebf6fa4df5c1e508be16ca8a4e1100ab6",
+            "e54f5e74cab16124f83006fa8a00fea3abbb1ac4a1de10fec4d5709c31e0e9c4",
             "f63a9c05a5dd60c6b8e4ca920d137de5c054ee3e041839445a98588dde694caf",
             "d339f82c5997186b4c60673abffe4b8d9ab743493ee72b31ad941981dbe6cae9",
             "749f6d1e09dc679e5ce7ff0bfd016000db484352abb7d0c0c4ec63dc06ac4c52",
@@ -59,6 +61,8 @@ fn previous_release(name: &str, hash: blake3::Hash) -> bool {
             "520aa735748503bce0c0132a66f22286e0b06273adebddbc5a454badaeac0909",
         ],
         "weave-task" => &[
+            "f7fd72fdb279cc195e7cc022ff1d28f3004ecbc44805a402a7f99f37b92ce382",
+            "9b1e60291c0a554c0da2a6f98124b12dd10cc71cd17241761e7d5f468a674d64",
             "b5969251c4d4137a98e22f897483c57f8e3152e70d68963d1294c715b348048a",
             "fc96c2cbfb319b4fea45e2ce640188020abbd90c2bdf7e6d37e9b17fb4940c33",
             "b242c686ce34c5fe685b33fa7070c1d384f7ca597d4e10b10d9083e7671fed75",
@@ -109,7 +113,14 @@ fn missing(root: &Path) -> Result<Vec<Guide>> {
                     .is_err_and(|e| e.kind() == ErrorKind::NotFound)
                 {
                     let existing = workspace::read_bounded(&file, 128 << 10)?;
-                    if existing == body.as_bytes() {
+                    // A checkout can convert the entire current guide to
+                    // CRLF. Recognize that exact form without rewriting it.
+                    // Mixed endings and any authored edit remain conflicts.
+                    if existing == body.as_bytes()
+                        || existing.contains(&b'\r')
+                            && !body.contains('\r')
+                            && existing == body.replace('\n', "\r\n").as_bytes()
+                    {
                         continue;
                     }
                     let hash = blake3::hash(&existing);

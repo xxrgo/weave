@@ -353,6 +353,9 @@ fn context(report: &Report) -> Option<String> {
         "branch" => {
             "An alternate commit may contain relevant work. Check its prerequisites and behavior in isolation."
         }
+        "record" if hit.time_bound.is_some_and(|b| b.timing.target_us.is_none()) => {
+            "Reported serial split. Check the workload and non-overlap. With other work fixed, floor_us remains. Trace that work before changing the design."
+        }
         "record" if hit.time_bound.is_some() => {
             "Reported serial times only. Verify the workload and non-overlap. If outside_needed_us is positive, eliminating this entire step cannot meet the goal alone."
         }

@@ -198,6 +198,7 @@ fn selected_entry(g: &Graph<'_>, site: Site, task: &Task, report: &mut Report) {
         == Some("syntax")
     {
         super::experiment::attach(g.snapshot, task, Some(site), report);
+        super::remaining::selected(g, site, task, report);
     }
 }
 

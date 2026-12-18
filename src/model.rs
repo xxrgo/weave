@@ -8,15 +8,27 @@ pub const MAX_EVIDENCE: usize = 8;
 /// Reported, non-overlapping elapsed times. Integer microseconds keep a
 /// target comparison exact, including at sub-millisecond boundaries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SerialTiming {
     pub total_us: u64,
     pub part_us: u64,
-    pub target_us: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_us: Option<u64>,
 }
 
-impl std::str::FromStr for SerialTiming {
-    type Err = &'static str;
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
+impl SerialTiming {
+    /// Parse after CLI processing so a malformed observation is never echoed
+    /// in a value-parser diagnostic. Keep the original three-value contract.
+    pub fn supplied(
+        serial: Option<&str>,
+        split: Option<&str>,
+    ) -> Result<Option<Self>, &'static str> {
+        let (s, targeted) = match (serial, split) {
+            (None, None) => return Ok(None),
+            (Some(s), None) => (s, true),
+            (None, Some(s)) => (s, false),
+            _ => return Err("supply one serial observation"),
+        };
         fn micros(text: &str) -> Option<u64> {
             let (whole, fraction) = text.trim().split_once('.').unwrap_or((text.trim(), ""));
             if fraction.len() > 3
@@ -38,17 +50,26 @@ impl std::str::FromStr for SerialTiming {
                 .checked_mul(1000)?
                 .checked_add(sub)
         }
-        let bad = "expected TOTAL,PART,TARGET in milliseconds with at most three decimals. Part must be within total and total and target must be positive";
+        let bad = "expected --split-ms TOTAL,PART or --serial-ms TOTAL,PART,TARGET in milliseconds with at most three decimals. Part must be within total. Total and any target must be positive";
         let mut parts = s.split(',').map(micros);
         let t = Self {
             total_us: parts.next().flatten().ok_or(bad)?,
             part_us: parts.next().flatten().ok_or(bad)?,
-            target_us: parts.next().flatten().ok_or(bad)?,
+            target_us: targeted
+                .then(|| parts.next().flatten().ok_or(bad))
+                .transpose()?,
         };
         (parts.next().is_none() && t.valid())
-            .then_some(t)
+            .then_some(Some(t))
             .ok_or(bad)
     }
+}
+
+/// An exact upper bound relative to the reported time, never a prediction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ratio {
+    pub numerator: u64,
+    pub denominator: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,7 +77,10 @@ pub struct TimeBound {
     #[serde(flatten)]
     pub timing: SerialTiming,
     pub floor_us: u64,
-    pub outside_needed_us: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outside_needed_us: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_speedup: Option<Ratio>,
     pub evidence_index: usize,
 }
 
@@ -64,9 +88,8 @@ impl SerialTiming {
     pub fn valid(self) -> bool {
         const MAX_EXACT: u64 = (1 << 53) - 1;
         self.total_us > 0
-            && self.target_us > 0
             && self.total_us <= MAX_EXACT
-            && self.target_us <= MAX_EXACT
+            && self.target_us.is_none_or(|n| (1..=MAX_EXACT).contains(&n))
             && self.part_us <= self.total_us
     }
     pub fn bound(self, index: usize) -> TimeBound {
@@ -74,7 +97,11 @@ impl SerialTiming {
         TimeBound {
             timing: self,
             floor_us,
-            outside_needed_us: floor_us.saturating_sub(self.target_us),
+            outside_needed_us: self.target_us.map(|n| floor_us.saturating_sub(n)),
+            max_speedup: (self.target_us.is_none() && floor_us != 0).then_some(Ratio {
+                numerator: self.total_us,
+                denominator: floor_us,
+            }),
             evidence_index: index,
         }
     }
@@ -90,30 +117,53 @@ impl TimeBound {
         }
         let t = self.timing;
         let total = ms(t.total_us);
-        let target = ms(t.target_us);
         let part = ms(t.part_us);
         let floor = ms(self.floor_us);
-        if t.total_us <= t.target_us {
+        let Some(goal) = t.target_us else {
+            let limit = if self.floor_us == 0 {
+                "no finite speedup bound".to_owned()
+            } else {
+                // Round upwards so the displayed ceiling never understates it.
+                let thousandths = (1000 * t.total_us).div_ceil(self.floor_us);
+                format!("at most {}× the original rate", ms(thousandths))
+            };
+            return format!(
+                "Removing all {part} ms of this step from {total} ms would leave {floor} ms with other work fixed ({limit})."
+            );
+        };
+        let target = ms(goal);
+        if t.total_us <= goal {
             return format!(
                 "The reported {total} ms already meets the {target} ms target on this workload."
             );
         }
-        if self.outside_needed_us > 0 {
+        if let Some(needed) = self.outside_needed_us.filter(|n| *n > 0) {
             format!(
                 "Removing all {part} ms of this step from {total} ms would leave {floor} ms. The {target} ms target needs at least {} ms saved elsewhere.",
-                ms(self.outside_needed_us)
+                ms(needed)
             )
         } else {
             format!(
                 "The reported {total} ms must fall by {} ms to reach {target} ms. The selected step accounts for {part} ms. Removing it entirely would leave {floor} ms.",
-                ms(t.total_us - t.target_us)
+                ms(t.total_us - goal)
             )
         }
     }
     pub fn check(self) -> &'static str {
-        if self.timing.total_us <= self.timing.target_us {
+        if self.timing.target_us.is_none() {
+            return if self.floor_us == 0 {
+                "Measure the whole operation with the replacement. Check for shifted work, errors and effects."
+            } else {
+                "The split cannot locate the remaining cost. Trace it on this workload. Which part could disappear while preserving the outcome?"
+            };
+        }
+        if self
+            .timing
+            .target_us
+            .is_some_and(|goal| self.timing.total_us <= goal)
+        {
             "Repeat the representative workload and check the slow cases before spending more effort."
-        } else if self.outside_needed_us > 0 {
+        } else if self.outside_needed_us.is_some_and(|n| n > 0) {
             "Verify the serial split. Trace the largest contributor outside this step before optimizing its internals."
         } else {
             "Measure the end-to-end result with the work omitted in a controlled trial. Check output, errors and effects before relying on that route."
@@ -371,7 +421,8 @@ impl Finding {
             for n in [
                 t.total_us,
                 t.part_us,
-                t.target_us,
+                // Zero cannot be supplied. Preserve all previous identifiers.
+                t.target_us.unwrap_or_default(),
                 bound.evidence_index as u64,
             ] {
                 hash.update(&n.to_le_bytes());

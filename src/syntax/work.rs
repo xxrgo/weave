@@ -92,6 +92,55 @@ fn demand<'t>(n: Node<'t>, src: &str) -> Option<(Node<'t>, Demand)> {
     Some((obj, need))
 }
 
+/// Record only the written bound, never ownership, allocation or length.
+pub(super) fn prefix_assignment(
+    node: Node,
+    f: &crate::facts::Function,
+    src: &str,
+) -> Option<usize> {
+    let (left, rhs) = if node.kind() == "assignment_expression" {
+        (field(node, "left")?, field(node, "right")?)
+    } else {
+        assign(node)?
+    };
+    if left.kind() != "identifier" || rhs.byte_range().len() > 256 {
+        return None;
+    }
+    let right = if rhs.kind() == "reference_expression" {
+        only(rhs)?
+    } else {
+        rhs
+    };
+    match right.kind() {
+        "subscript" => {
+            let key = field(right, "subscript")?;
+            if right.named_child_count() != 2
+                || key.kind() != "slice"
+                || code(key, src).matches(':').count() != 1
+            {
+                return None;
+            }
+        }
+        "index_expression" => (),
+        "call_expression"
+            if node.kind() == "assignment_expression"
+                && code(member(callee(right)?)?.1, src) == "slice" => {}
+        _ => return None,
+    }
+    let (obj, Demand::Prefix) = demand(right, src)? else {
+        return None;
+    };
+    if obj.kind() != "identifier" || code(left, src) != code(obj, src) {
+        return None;
+    }
+    let params = f
+        .signature
+        .as_ref()
+        .map(|s| &s.parameters)
+        .or(f.lexical_params.as_ref())?;
+    params.iter().position(|p| p == code(left, src))
+}
+
 fn stage(n: Node, src: &str) -> Option<Stage> {
     let n = peel(n)?;
     if matches!(

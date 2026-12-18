@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     facts::OutputUse,
-    model::{Branch, Evidence, Observation, Reported, Work},
+    model::{Branch, Evidence, Observation, Reported, SerialTiming, Work},
     snapshot::Snapshot,
 };
 use anyhow::{Context, Result, ensure};
@@ -23,9 +23,10 @@ pub(crate) struct Sample {
     work: Option<Work>,
     branch: Option<Branch>,
     alternative: Option<String>,
+    serial: Option<SerialTiming>,
 }
 
-fn resolve(g: &Graph<'_>, t: &Task) -> Option<Site> {
+pub(super) fn resolve(g: &Graph<'_>, t: &Task) -> Option<Site> {
     let (path, name) = t.source()?;
     let mut docs = g
         .snapshot
@@ -68,6 +69,10 @@ struct Route<'a> {
 }
 
 impl Sample {
+    pub(crate) fn timing(&self, task: &Task) -> Option<(Task, SerialTiming)> {
+        Some((task.selected(&self.at), self.serial?))
+    }
+
     pub(crate) fn entry(&self) -> &str {
         self.via.as_deref().unwrap_or(&self.at)
     }
@@ -132,6 +137,16 @@ impl Sample {
                 (e, site)
             } else {
                 bind_call(g, selected, &c.name, line, Some(&mut evidence), true)
+                    .or_else(|| {
+                        // Only use the extended keyword proof on a shared
+                        // input path. A supplied target cannot settle a tie.
+                        if evidence.len() != 1
+                            || f.shared_reads.is_empty() && owner.shared_reads.is_empty()
+                        {
+                            return None;
+                        }
+                        super::joint::bind(g, selected, &c.name, line).filter(|(_, t)| *t == site)
+                    })
                     .context("unresolved call, measure the target separately")?
             };
             if dest != site {
@@ -291,6 +306,10 @@ impl Sample {
             "observation snapshot changed, repeat the measurement"
         );
         ensure!(
+            self.serial.is_none_or(|v| v.valid() && self.calls > 0),
+            "a serial observation needs a reached target and valid non-overlapping times"
+        );
+        ensure!(
             self.work
                 .as_ref()
                 .is_none_or(|w| w.used <= w.made && (self.calls > 0 || w.made == 0))
@@ -303,6 +322,66 @@ impl Sample {
         let g = &Graph::new(s);
 
         let mut path = self.route(g, task)?;
+        if self.calls > 0
+            && self.branch.is_none()
+            && self.work.is_none()
+            && self.alternative.is_none()
+            && self.serial.is_none()
+            && !path.reported_member
+            && !path.reported_override
+            && let Some(mut q) =
+                super::remaining::counted(g, path.site, path.edge, &task.selected(&self.at))
+        {
+            let mut proof = path.evidence.clone();
+            proof.extend(q.evidence.into_iter().filter(|e| {
+                !path.evidence.iter().any(|seen| {
+                    e.path == seen.path && e.line == seen.line && e.symbol == seen.symbol
+                })
+            }));
+            let check = format!("{}. {}", self.summary(), q.check);
+            if fits(&check, &q.follow_up, &proof, 64) {
+                q.check = check;
+                q.evidence = proof;
+                return Ok((
+                    Reported {
+                        calls: self.calls,
+                        work: None,
+                        branch: None,
+                    },
+                    q,
+                ));
+            }
+        }
+        if let Some(timing) = self.serial
+            && self.work.is_none()
+            && self.branch.is_none()
+            && self.alternative.is_none()
+            && !path.reported_member
+            && !path.reported_override
+            && let Some(mut question) =
+                super::remaining::measured(g, path.site, Some((path.edge, self.calls)), timing)
+        {
+            // Preserve the exact observation and its order. A proposal
+            // replay starts at the reported call, even for a middle stage.
+            let mut proof = path.evidence.clone();
+            proof.extend(
+                question
+                    .evidence
+                    .into_iter()
+                    .filter(|e| !matches!(e.role.as_str(), "reported_call" | "reported_target")),
+            );
+            if fits(&question.check, &question.follow_up, &proof, 64) {
+                question.evidence = proof;
+                return Ok((
+                    Reported {
+                        calls: self.calls,
+                        work: None,
+                        branch: None,
+                    },
+                    question,
+                ));
+            }
+        }
         let (mut probe, conflict) = self.probe(g, task, &mut path)?;
         let mut alternative = None;
         if let Some(raw) = &self.alternative {

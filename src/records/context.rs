@@ -65,6 +65,7 @@ pub fn remaining(
                     !d.inputs.contains(&i)
                         && note.alternative_index() != Some(i)
                         && note.anchors[i].follow.is_none()
+                        && note.anchors[i].handoff.is_none()
                 })
             {
                 continue;
@@ -158,7 +159,9 @@ fn join(
         .declaration
         .as_ref()
         .and_then(|d| Some(d.serial?.bound(*d.inputs.first()?)))
-        .filter(|_| !changed && resolution.original_state() == "unchanged");
+        .filter(|_| {
+            !note.history.unavailable && !changed && resolution.original_state() == "unchanged"
+        });
     Some(Connection {
         record_id: note.id.clone(),
         standing: if changed { "recheck" } else { "reported" }.into(),
@@ -183,7 +186,9 @@ pub fn connect(
             if !note.anchors.iter().any(|a| {
                 !a.check
                     && !a.selector.is_empty()
-                    && (a.follow.is_some() || hit.evidence.iter().any(|e| e.path == a.path))
+                    && (a.follow.is_some()
+                        || a.handoff.is_some()
+                        || hit.evidence.iter().any(|e| e.path == a.path))
             }) {
                 continue;
             }

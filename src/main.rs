@@ -93,6 +93,9 @@ enum Command {
         /// Install both skill sets and add a short route to project instruction files.
         #[arg(long)]
         instructions: bool,
+        /// Copy this executable into the private .weave directory. Never replaces a different copy.
+        #[arg(long)]
+        local_cli: bool,
     },
     /// Compare today's evidence with a temporary source replacement. Writes nothing.
     WhatIf(preview::Request),
@@ -160,7 +163,18 @@ struct Remember {
     measure: Option<String>,
     /// Report measured serial TOTAL,PART,TARGET in ms. Bind the workload with --test.
     #[arg(long, value_name = "TOTAL,PART,TARGET", requires = "test")]
-    serial_ms: Option<model::SerialTiming>,
+    serial_ms: Option<String>,
+    /// Report a serial total and part without a target. Bind the workload with --test.
+    #[arg(
+        long,
+        value_name = "TOTAL,PART",
+        requires = "test",
+        conflicts_with = "serial_ms"
+    )]
+    split_ms: Option<String>,
+    /// Refuse to save if the snapshot taken before measuring has changed.
+    #[arg(long)]
+    snapshot: Option<String>,
     /// Structure, ownership or boundary observed at --at.
     #[arg(long)]
     architecture: Option<String>,
@@ -192,6 +206,9 @@ struct Remember {
     /// Also track this many single returned calls from the alternative (1 or 2).
     #[arg(long,requires="alternative_at",value_parser=clap::value_parser!(u8).range(1..=2))]
     watch_calls: Option<u8>,
+    /// Watch the live producer, reader and any direct earlier input of this caller.
+    #[arg(long, value_name = "FILE#CALLER", requires = "test")]
+    watch_handoff: Option<String>,
     #[arg(long)]
     caveat: Option<String>,
     #[arg(long)]
@@ -205,6 +222,13 @@ struct Remember {
 
 impl Remember {
     fn record(mut self, snapshot: &snapshot::Snapshot) -> Result<records::Record> {
+        ensure!(
+            self.snapshot.as_ref().is_none_or(|id| *id == snapshot.id),
+            "observation snapshot changed, repeat the measurement"
+        );
+        let serial =
+            model::SerialTiming::supplied(self.serial_ms.as_deref(), self.split_ms.as_deref())
+                .map_err(anyhow::Error::msg)?;
         // Keep a single on-disk spelling for equivalent tool references.
         for source in self
             .at
@@ -212,6 +236,7 @@ impl Remember {
             .chain(&mut self.test)
             .chain(&mut self.premise_at)
             .chain(&mut self.alternative_at)
+            .chain(&mut self.watch_handoff)
             .chain(&mut self.intent_at)
             .chain(&mut self.behavior_at)
         {
@@ -232,11 +257,11 @@ impl Remember {
             }
         }
         ensure!(
-            self.serial_ms.is_none() || self.at.len() == 1,
+            serial.is_none() || self.at.len() == 1,
             "a serial observation needs one timed source and at least one workload input"
         );
         let declaration = records::links::Declaration {
-            serial: self.serial_ms,
+            serial,
             intent_id: self.intent_id.map(foundations::IntentId),
             structure: self.architecture,
             must_hold: self.must_hold,
@@ -249,6 +274,7 @@ impl Remember {
             premise: self.premise.map(foundations::PremiseId),
             premise_at: self.premise_at,
             alternative_at: self.alternative_at,
+            handoff_at: self.watch_handoff,
             behavior_at: self.behavior_at,
             intent_at: self.intent_at,
             inputs: vec![],
@@ -267,6 +293,7 @@ impl Remember {
         )?
         .with_context(self.alternative, self.caveat, self.revisit)?
         .declare(declaration, &self.at)?
+        .watch_handoff(snapshot)?
         .watch(snapshot, self.watch_calls.unwrap_or_default())
     }
 }
@@ -274,7 +301,7 @@ impl Remember {
 #[derive(Args, Clone)]
 struct Selection {
     /// Read one snapshot-bound JSON observation on stdin (snapshot, at, calls,
-    /// optional via, work {made,used}, branch {line,yes,no}, alternative).
+    /// optional via, work {made,used}, branch {line,yes,no}, alternative, serial {total_us,part_us}).
     #[arg(long, conflicts_with_all = ["serve", "paths"])]
     observe: bool,
     /// Restrict entry points to a relative file or directory. Repeat to compare areas.
@@ -303,14 +330,14 @@ impl Selection {
             .map_err(|_| anyhow::anyhow!("expected a JSON observation object"))?;
         ensure!(
             shape.is_object()
-                && ["work", "branch"]
+                && ["work", "branch", "serial"]
                     .iter()
                     .all(|k| shape.get(*k).is_none_or(|v| v.is_object() || v.is_null())),
             "use named fields for the observation and its counts"
         );
         // Parser diagnostics can include arbitrary untrusted field names.
         let sample = serde_json::from_slice(&bytes).map_err(|_| {
-            anyhow::anyhow!("invalid observation, expected snapshot, at and calls with optional via, work, branch or alternative")
+            anyhow::anyhow!("invalid observation, expected snapshot, at and calls with optional via, work, branch, alternative or serial")
         })?;
         Ok(Some(sample))
     }
@@ -363,7 +390,11 @@ struct Scan {
         requires = "anchor",
         conflicts_with_all = ["serve","observe"]
     )]
-    serial_ms: Option<model::SerialTiming>,
+    serial_ms: Option<String>,
+    /// Report non-overlapping serial total and step times in ms without a target.
+    #[arg(long, value_name = "TOTAL,PART", requires = "anchor",
+          conflicts_with_all = ["serve", "observe", "serial_ms"])]
+    split_ms: Option<String>,
 }
 impl From<Scan> for Ask {
     fn from(scan: Scan) -> Self {
@@ -374,6 +405,7 @@ impl From<Scan> for Ask {
             anchor: scan.anchor,
             stateless: scan.stateless,
             serial_ms: scan.serial_ms,
+            split_ms: scan.split_ms,
             limit: scan.limit,
             max_files: workspace::DEFAULT_FILES as u32,
             branches: false,
@@ -402,7 +434,11 @@ struct Ask {
         requires = "anchor",
         conflicts_with = "serve"
     )]
-    serial_ms: Option<model::SerialTiming>,
+    serial_ms: Option<String>,
+    /// Report non-overlapping serial total and step times in ms without a target.
+    #[arg(long, value_name = "TOTAL,PART", requires = "anchor",
+          conflicts_with_all = ["serve", "serial_ms"])]
+    split_ms: Option<String>,
     /// Keep all analysis in memory, bypassing any existing project index.
     #[arg(long)]
     stateless: bool,
@@ -435,6 +471,8 @@ struct Setup {
     task_guide: &'static str,
     project_skills: &'static str,
     project_instructions: initialization::instructions::Routing,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    local_cli: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     instruction_files_updated: Option<usize>,
     review_targets: Vec<initialization::Target>,
@@ -474,6 +512,7 @@ fn status(
         task_guide: "weave guide task",
         project_skills: initialization::skills::status(root),
         project_instructions: initialization::instructions::status(root),
+        local_cli: None,
         instruction_files_updated: None,
         review_targets: initialization::targets(&g),
         opportunities: query::reach::survey(&g),
@@ -664,6 +703,26 @@ fn investigate(root: &Path, ask: &Ask) -> Result<Report> {
     investigate_again(root, ask, &mut None)
 }
 
+// Use the same selection for one-shot queries and the real side of a
+// preview. A target-free split leaves competing structural checks in play.
+fn lead_with_bound(findings: &mut Vec<model::Finding>, bound: model::Finding, limit: u8) {
+    let look_elsewhere = bound.time_bound.is_some_and(|b| {
+        b.timing
+            .target_us
+            .is_some_and(|goal| b.timing.total_us <= goal || b.floor_us > goal)
+    });
+    findings.retain(|f| {
+        !(matches!(f.kind.as_str(), "lookup" | "file")
+            || look_elsewhere
+                && (f.work_experiment()
+                    || f.kind == "area"
+                    || (f.kind == "opportunity"
+                        && f.evidence.iter().any(|e| e.role == "outer_loop"))))
+    });
+    findings.insert(0, bound);
+    findings.truncate(limit as usize);
+}
+
 struct Resident {
     key: blake3::Hash,
     snapshot: snapshot::Snapshot,
@@ -671,6 +730,8 @@ struct Resident {
 
 fn investigate_again(root: &Path, ask: &Ask, previous: &mut Option<Resident>) -> Result<Report> {
     validate(ask)?;
+    let direct = model::SerialTiming::supplied(ask.serial_ms.as_deref(), ask.split_ms.as_deref())
+        .map_err(anyhow::Error::msg)?;
     let sample = ask
         .scope
         .as_ref()
@@ -740,6 +801,9 @@ fn investigate_again(root: &Path, ask: &Ask, previous: &mut Option<Resident>) ->
         )
     };
     let valid = result.is_some();
+    // The selected entry can be the caller. The measured part belongs to
+    // the reported target, never the first call found near the entry.
+    let measured = sample.as_ref().and_then(|s| s.timing(&task));
     let observed = sample
         .map(|v| {
             ensure!(valid, "sources changed during observation");
@@ -751,22 +815,10 @@ fn investigate_again(root: &Path, ask: &Ask, previous: &mut Option<Resident>) ->
         coverage.note("sources changed during query");
         (coverage, Vec::new(), None)
     });
-    if valid && let Some(timing) = ask.serial_ms {
-        let bound = records::timed_source(&snapshot, &task, timing)?;
-        // An exact serial observation outranks a structural experiment.
-        // A tiny phase can scale poorly and still be the wrong first edit.
-        let look_elsewhere =
-            timing.total_us <= timing.target_us || timing.bound(0).outside_needed_us > 0;
-        findings.retain(|f| {
-            !(matches!(f.kind.as_str(), "lookup" | "file")
-                || look_elsewhere
-                    && (f.work_experiment()
-                        || f.kind == "area"
-                        || (f.kind == "opportunity"
-                            && f.evidence.iter().any(|e| e.role == "outer_loop"))))
-        });
-        findings.insert(0, bound);
-        findings.truncate(ask.limit as usize);
+    if valid && let Some(timing) = direct.or_else(|| measured.as_ref().map(|(_, t)| *t)) {
+        let timed = measured.as_ref().map_or(&task, |(t, _)| t);
+        let bound = records::timed_source(&snapshot, timed, timing)?;
+        lead_with_bound(&mut findings, bound, ask.limit);
     }
     if valid
         && snapshot.changed
@@ -796,6 +848,8 @@ fn investigate_again(root: &Path, ask: &Ask, previous: &mut Option<Resident>) ->
         report = query::trail::attach(report, &snapshot, &task);
         if let Some((counts, question)) = observed {
             report.reported = Some(counts);
+            report.investigation = Some(question);
+        } else if let Some(question) = query::remaining::timed(&snapshot, &task, &report) {
             report.investigation = Some(question);
         }
     }
@@ -1046,13 +1100,27 @@ fn print_report(out: &mut impl Write, report: &Report) -> io::Result<()> {
         if let Some(next) = &scope.next {
             writeln!(out, "  Next  {next}")?;
         }
-        if let Some(stop) = scope.stops.first()
-            && (report.findings.iter().all(|f| {
-                matches!(
-                    f.kind.as_str(),
-                    "file" | "lookup" | "area" | "probe" | "route"
-                )
-            }) || stop.reason == "limit")
+        if let Some(stop) = scope.stops.first().filter(|stop| {
+            // A bounded keyword comparison can resolve both ends even
+            // where general traversal stops. Keep the complete list in JSON.
+            stop.reason != "signature"
+                || !experiment.is_some_and(|q| {
+                    q.evidence.iter().any(|e| e.role == "consumer")
+                        && q.evidence.iter().any(|e| {
+                            e.path == stop.at.path
+                                && e.line == stop.at.line
+                                && matches!(
+                                    e.role.as_str(),
+                                    "entry_call" | "first_use" | "input_again" | "reported_call"
+                                )
+                        })
+                })
+        }) && (report.findings.iter().all(|f| {
+            matches!(
+                f.kind.as_str(),
+                "file" | "lookup" | "area" | "probe" | "route"
+            )
+        }) || stop.reason == "limit")
         {
             writeln!(
                 out,
@@ -1080,6 +1148,7 @@ fn print_report(out: &mut impl Write, report: &Report) -> io::Result<()> {
         }
         writeln!(out, "\n  Check   {}", scan.follow_up)?;
     } else if let Some(scan) = &report.investigation
+        && !report.findings.iter().any(|f| f.kind == "bound")
         && report
             .findings
             .iter()
@@ -1201,8 +1270,11 @@ fn print_report(out: &mut impl Write, report: &Report) -> io::Result<()> {
             }
             if let Some(bound) = c.time_bound {
                 writeln!(out, "    Reported workload  {}", bound.summary())?;
+                writeln!(out, "    Assumption  {}", model::TimeBound::ASSUMPTION)?;
             }
-            writeln!(out, "    Check  {}", model::compact(&c.check, 128))?;
+            if !c.check.is_empty() {
+                writeln!(out, "    Check  {}", model::compact(&c.check, 128))?;
+            }
         }
         for goal in &f.affected {
             writeln!(
@@ -1622,6 +1694,7 @@ fn run(cli: Cli) -> Result<()> {
                         scope: None,
                         anchor: None,
                         serial_ms: None,
+                        split_ms: None,
                         limit: 1,
                         max_files: workspace::DEFAULT_FILES as u32,
                         stateless: false,
@@ -1683,6 +1756,7 @@ fn run(cli: Cli) -> Result<()> {
                     codex,
                     skills,
                     instructions,
+                    local_cli,
                 } => {
                     // If existing edits block the requested workflow, the
                     // previous executable must still be able to open its index.
@@ -1692,7 +1766,13 @@ fn run(cli: Cli) -> Result<()> {
                     if skills || instructions {
                         initialization::skills::preflight(&root)?;
                     }
+                    if local_cli {
+                        initialization::local_cli::preflight(&root)?;
+                    }
                     let mut s = prepare(&root)?;
+                    if local_cli {
+                        s.local_cli = Some(initialization::local_cli::install(&root)?);
+                    }
                     if instructions {
                         s.instruction_files_updated =
                             Some(initialization::instructions::install(&root)?);
@@ -1793,6 +1873,9 @@ fn run(cli: Cli) -> Result<()> {
                 )?;
                 if let Some(n) = s.instruction_files_updated {
                     writeln!(out, "Project instruction files updated · {n}")?;
+                }
+                if let Some(path) = s.local_cli {
+                    writeln!(out, "Project copy · ./{path} · host use unverified")?;
                 }
                 for choice in s.opportunities {
                     if let Some(entry) = choice.evidence.first() {

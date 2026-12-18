@@ -94,11 +94,25 @@ For a feature, check whether the existing producer supplies the information the 
 
 ## Test a larger change
 
-Measure a representative operation. If a stage disappeared entirely, would that suffice? For non-overlapping serial timings on the same path, `weave scan --anchor file#symbol --serial-ms TOTAL,PART,TARGET` takes milliseconds. If too much time remains elsewhere, follow that cost before optimizing the selected step. Check whether a producer can avoid work entirely, whether a smaller input suffices or whether an existing representation is usable.
+Suppose the local fix worked perfectly. Which constraint would remain? Trace it on the same workload. Does the user require that work or just its outcome? Try the cheapest experiment that could defeat a different representation, boundary or workflow. Keep the local solution if it wins.
+
+For one serial path with no overlap use `weave scan --anchor file#symbol --split-ms TOTAL,PART`. Add a target by using `--serial-ms TOTAL,PART,TARGET` instead. These values are milliseconds. For example, eliminating 0.022 ms from 0.255 ms leaves 0.233 ms with other work fixed. The split cannot identify which stage consumes that time. Verify any cited route before attributing cost. Do not add inclusive timings or mix workloads, builds or snapshots.
+
+Hold the input fixed and vary the result. Try a different representation the next caller can accept, then a shortcut that passes the first check but changes a later read, retry, error or effect. Compare the original and each proposal. Separate changing the investigation from changing the design. Test the exact combination afresh against an independent expectation, including any work moved to a caller. Keep a checked fallback.
+
+If two paths treat the same operation differently, preserve a case that already works in the affected mode. A reference path can explain the failure while imposing unrelated rules on previously correct inputs. Check those inputs against their own earlier behavior. Keep any proposed change of contract separate.
+
+When two readers take prefixes, vary both limits and the default. Check every output, including fields computed by the later reader. If a reader needs to know whether the input ended, compare a flag with an extra item. Measure peak allocations while both stages are live. A single extra item can force another full copy.
 
 Compare a complete proposed file in memory with `weave what-if --scan --anchor file#symbol --replace file --with proposal`. If the experiment changes or disappears, use the original check on both versions before following the new question. A change in the listed evidence cannot establish that the requirement is met.
 
 ## Carry evidence forward
+
+Which earlier decision could invalidate a pass while the entry and test stay fixed? Try changing only that input. Compare fresh and resumed results and independently verify both. Reuse the test idea only after checking what today's reader requires.
+
+With permission, `--watch-handoff file#caller` on `remember` tracks a direct producer and reader in a return expression or an adjacent use of both the input and result. It also follows a direct earlier call on a supported return path. Inspect the route first. The caller, two or three dependencies and a required `--test` count toward eight anchors. Cite controlling settings outside the functions separately with `--at`. For ambiguous or dynamic routes, cite the controlling sources explicitly and check dispatch at runtime.
+
+    weave remember "keep the chosen row" --at view.py#preview --watch-handoff view.py#preview --test checks.py#test_choice --check "Swap tied rows and check which identity reaches the next reader"
 
 When retention is authorized, bind a reusable finding with `weave remember "goal" --at file:symbol --must-hold "guarantee" --test test_file:test_symbol --check "separating case" --because "reason" --alternative "option" --caveat "risk" --revisit "retry condition"`. Keep failed attempts and objections. Verify retrieval at the original operation in a fresh scan. Never retain prompts or sensitive inputs.
 

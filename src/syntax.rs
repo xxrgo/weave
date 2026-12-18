@@ -191,6 +191,7 @@ struct Walker<'s> {
     src: &'s str,
     test_path: bool,
     functions: Vec<Function>,
+    input_prefixes: std::collections::BTreeMap<usize, Vec<(usize, u32)>>,
     items: Vec<crate::facts::NamedItem>,
     call_bindings: HashMap<(usize, &'s str), usize>,
     scopes: patterns::Scopes<'s>,
@@ -262,6 +263,7 @@ impl<'s> Walker<'s> {
             src,
             test_path,
             functions: Vec::new(),
+            input_prefixes: Default::default(),
             items: Vec::new(),
             call_bindings: HashMap::new(),
             scopes: Default::default(),
@@ -407,6 +409,7 @@ impl<'s> Walker<'s> {
                     .is_some_and(|names| names.contains("*"))
             });
         let mut syntax = Syntax {
+            input_prefixes: self.input_prefixes,
             result_branches: Vec::new(),
             result_branch_limit: false,
             receivers: Vec::new(),
@@ -762,6 +765,19 @@ impl<'s> Walker<'s> {
             self.module_item(node);
         }
         self.bindings(node, ctx);
+        if matches!(
+            node.kind(),
+            "assignment" | "assignment_expression" | "let_declaration"
+        ) && ctx.region == 0
+            && ctx.exits
+            && let Some(i) = ctx.func
+            && let Some(slot) = work::prefix_assignment(node, &self.functions[i], self.src)
+        {
+            let prefixes = self.input_prefixes.entry(i).or_default();
+            if prefixes.len() < MAX_ARGS {
+                prefixes.push((slot, here));
+            }
+        }
         if self.lang == Lang::Python && node.kind() == "delete_statement" {
             let mut cursor = node.walk();
             for target in node.named_children(&mut cursor) {
@@ -1031,6 +1047,9 @@ impl<'s> Walker<'s> {
         }
         let owner = self.enclosing_type(node);
         let mut function = Function {
+            keyword_only: (self.lang == Lang::Python)
+                .then(|| bindings::keyword_only(node))
+                .flatten(),
             handoff: result_use::observe(node, self.src, self.lang).map(Box::new),
             selection_form: if self.lang == Lang::Python {
                 forms::selection(node, self.src).map(Box::new)
@@ -1357,6 +1376,17 @@ impl<'s> Walker<'s> {
                 .or_else(|| p.child_by_field_name("right"))
                 == Some(node)
         });
+        if arg_nodes.len() == 2
+            && receiver.is_none()
+            && ctx.exits
+            && ctx.region == 0
+            && let (Some(id), Some(body)) = (ctx.func, ctx.body)
+            && self.functions[id].shared_reads.len() < MAX_ARGS
+            && let Some(read) =
+                result_use::shared_read(node, &arg_nodes, body, self.src, &self.functions[id].calls)
+        {
+            self.functions[id].shared_reads.push(read);
+        }
         let range_input = if (returned || assigned)
             && let Some(i) = ctx.func
             && ctx.exits
@@ -1383,7 +1413,10 @@ impl<'s> Walker<'s> {
                 consumption: if self.lang == Lang::Python
                     && !matches!(
                         named.as_deref(),
-                        Some(crate::facts::KeywordArgs::Unsupported)
+                        Some(
+                            crate::facts::KeywordArgs::Unsupported
+                                | crate::facts::KeywordArgs::Wide { .. }
+                        )
                     ) {
                     outputs::consumption(node, self.src).map(Box::new)
                 } else {

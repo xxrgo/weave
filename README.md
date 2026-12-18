@@ -79,9 +79,18 @@ The executable is sufficient to follow both workflows. Run these from the target
 
 Preview the short project instruction with `weave guide project`. To install the skills and route ordinary requests through them in one command, use `weave setup --instructions` where project instruction edits are authorized. It adds a marked block to project instructions and preserves the existing bytes. In a new directory it creates `AGENTS.md` and a `CLAUDE.md` that imports it. Review these project-local changes before sharing them. No global configuration or trust settings are changed.
 
+If the next session has no `weave` on its path, you can explicitly install a private copy of the trusted executable. From the intended project root in PowerShell, with permission for both changes, run
+
+```powershell
+& $weave setup --instructions --local-cli
+.\.weave\weave.exe scan --stateless
+```
+
+Use `./.weave/weave` on Unix. The copy is optional and uses one executable's worth of disk space. A different existing file stops installation. Review it before an upgrade. Moving the original bundle leaves the copy usable. Moving a checkout does **not** transfer its notebook identity. Use a stateless read there. A file's presence never establishes trust. Check a fresh ordinary task to see whether your agent actually used the workflow.
+
 An explicit `setup --codex` adds a project-only Codex `UserPromptSubmit` handler. It passes a bounded data summary, never a blocking decision. Review the executable path and project configuration first. The host separately requires hook trust. A configured command alone cannot prove live delivery. `weave unhook` removes the matching unedited entry. See [delivery and privacy](docs/architecture.md#delivery-and-privacy) and the [Codex hooks reference](https://developers.openai.com/codex/hooks/).
 
-When upgrading a prepared project, rerun `setup --skills` or `setup --instructions` where authorized. Weave recognizes exact previous bundled workflows and preserves local edits. Ordinary queries never edit the installed skills. This build uses extractor generation 42. Update all readers of the same checkout together. The next prepared query rebuilds the older derived index. Retained decisions live separately.
+When upgrading a prepared project, rerun `setup --skills` or `setup --instructions` where authorized. Weave recognizes exact previous bundled workflows and preserves local edits. Ordinary queries never edit the installed skills. This build uses extractor generation 43. Update all readers of the same checkout together. The next prepared query rebuilds the older derived index. Retained decisions live separately.
 
 Explicit workflow installation checks for existing skill and instruction conflicts before preparing the index. If someone edits a file during setup or a later write fails, inspect the reported error and the current project state before retrying.
 
@@ -192,13 +201,16 @@ First check whether the call is necessary. A loop may use the same parameters th
 
 A **growth** question asks whether work multiplies as the input grows. For example, each item may search a list that expands on misses. Or an inner loop may revisit a second collection for each outer key. Compare these loops with any competing calls on the same path. Time the step against the whole user operation before editing. Count comparisons at N and 2N, and vary duplicate rates. An index can cost memory, change equality or disturb order. The supplied Python check exercises both a valid shortcut and a rejected one.
 
-If you already have a representative serial measurement, supply the total, the selected step's non-overlapping contribution and the target total, in milliseconds. These are **illustrative values** for the example.
+Suppose the local fix worked perfectly. Trace the work that would remain and check whether the next reader actually needs it. For example, a caller can pass both the original buffer and the first result to a later operation. Two buffers that give the same first answer may produce different final outputs. Vary the rest of the buffer and inspect the next use. Preserve a correct local fix when the larger change loses.
+
+If you have one representative serial measurement, supply the total and the selected step's non-overlapping contribution, in milliseconds. A target is optional. Both examples use **illustrative values**.
 
 ```powershell
+& $weave scan --root examples/parcels --anchor 'rates.py#carrier_rate' --split-ms '2000,80' --stateless
 & $weave scan --root examples/parcels --anchor 'rates.py#carrier_rate' --serial-ms '2000,80,1000' --stateless
 ```
 
-Removing the entire 80 ms step would leave 1,920 ms. At least 920 ms must come from elsewhere if other costs stay fixed. Parallel overlap or a design that changes other stages requires a different measurement. Weave never estimates elapsed time from code or prompt wording.
+Removing the entire 80 ms step would leave 1,920 ms with other work fixed. That puts the ceiling below 1.042× the original rate. The 1,000 ms target in the second example requires another 920 ms saved elsewhere. This comparison cannot locate the cost or predict the gain. Time any cited stage separately. Overlap or a design that shifts work requires a new measurement. No wording or speed target is needed for a source investigation.
 
 ## What survives a restart
 
@@ -221,7 +233,9 @@ $sample = 'examples/parcels'
 
 Use `--at path`, `--at path:12-17`, `--at path:@unique_text` or `--at path:symbol`. Repeat `--at` and `--test` for up to eight total anchors. A changed input reopens the check. A missing or ambiguous anchor withholds the conclusion. `impact` follows explicit links between goals and a shared premise, even if the reasons are worded differently. An unlinked exact report match is labeled separately. `forget ID` removes one record.
 
-For a retained serial observation, use `remember` with `--serial-ms`, one timed `--at` and at least one `--test` workload reference. Changing a cited input withdraws the calculation. Ordinary retrieval uses the newest observation for a given goal, source, measure and workload. Older observations remain available by record ID.
+For a retained serial observation, use `remember` with `--split-ms` or `--serial-ms`, one timed `--at` and at least one `--test` workload reference. Cite the build and workload inputs and supply the pre-measurement `--snapshot HASH` to reject a stale submission. Changing a cited input withdraws the calculation. Ordinary retrieval uses the newest observation for a given goal, source, measure and workload. Older observations remain available by record ID.
+
+When a check depends on a producer and its next reader, inspect the actual calls. With permission, `remember --watch-handoff file#caller` plus a goal, `--at` and `--test` can track their resolved definitions through import changes. Include separate sources for controlling settings and indirect dependencies. A reminder means the check needs to run again. Use the same independent check on a combined proposal, including each caller's next read or retry. [How to choose the check](docs/decisions.md#carry-evidence-forward)
 
 ## Close a recheck
 

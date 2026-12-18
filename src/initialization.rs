@@ -2,6 +2,7 @@
 pub(crate) mod catalog;
 mod import;
 pub mod instructions;
+pub(crate) mod local_cli;
 pub(crate) mod map;
 pub(crate) mod review;
 pub mod skills;

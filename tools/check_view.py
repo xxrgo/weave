@@ -351,6 +351,30 @@ def _check_discovery(exe, work, page):
     assert not (project / ".weave").exists()
 
 
+def _check_remaining_time(exe, work, page):
+    project = work / "observed split"
+    project.mkdir()
+    (project / "app.py").write_text("def draw(rows): return list(rows)\n", encoding="utf-8")
+    report = work / "split.html"
+    for width in (1440, 390, 320):
+        page.set_viewport_size({"width": width, "height": 860})
+        for split, floor, limit in [
+            ("0.255,0.022", "0.233 ms", "1.095×"),
+            ("9007199254740.991,9007199254740.990", "0.001 ms", "9007199254740991×"),
+            ("3,3", "0 ms", "no finite"),
+        ]:
+            report.write_bytes(command(exe, project, "scan", "--stateless", "--html",
+                                       "--anchor", "app.py#draw", "--split-ms", split))
+            page.goto(report.as_uri(), wait_until="load")
+            bound = page.get_by_role("region", name="Reported serial timing")
+            text = bound.inner_text()
+            assert floor in text and limit in text, text
+            assert "target" not in text.lower() and not bound.locator(".timing-target").count()
+            assert "overlap" in text and "NaN" not in text and "Infinity" not in text
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert not (project / ".weave").exists()
+
+
 def _check_growth(exe, work, page):
     project = work / "growth"
     project.mkdir()
@@ -768,6 +792,7 @@ def main():
             _check_links(exe, Path(tmp), page)
             _check_independent_inputs(exe, args.sample.resolve(), Path(tmp), page)
             _check_discovery(exe, Path(tmp), page)
+            _check_remaining_time(exe, Path(tmp), page)
             _check_growth(exe, Path(tmp), page)
             _check_scan(exe, Path(tmp), page)
             _check_experiment(exe, Path(tmp), page)

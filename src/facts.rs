@@ -29,6 +29,10 @@ pub(crate) struct NameIndex {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Syntax {
+    /// Direct prefix reassignments by function, then (parameter, line).
+    /// Even an empty map is explicit. A cache lacking this observation
+    /// predates the comparison and must be rebuilt on first use.
+    pub input_prefixes: BTreeMap<usize, Vec<(usize, u32)>>,
     /// Annotation-only origins keyed by the exact binding in `imports`.
     /// These imports cannot resolve a call.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -460,6 +464,14 @@ pub struct Decision {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Function {
+    /// For a bare Python keyword separator, (positional limit, required
+    /// parameter bit mask). Other resolvers still require Signature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyword_only: Option<(usize, u32)>,
+    /// Index of each call taking the preceding call's result and first
+    /// input. Syntax checks adjacency before retaining these indices.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared_reads: Vec<usize>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub decisions: Vec<Decision>,
     /// A direct use of a call result in the final return expression.
@@ -543,9 +555,20 @@ pub struct Function {
 /// Lexical call sites only. Discovery must resolve both ends independently.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Handoff {
+    /// Optional sole argument of the producer, a call or adjacent binding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<(String, u32)>,
     pub producer: (String, u32),
     pub line: u32,
     pub output: OutputUse,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum HandoffPart {
+    Upstream,
+    Producer,
+    Consumer,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -801,6 +824,11 @@ pub struct MethodBinding {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum KeywordArgs {
     Named(Vec<String>),
+    /// The argument values are capped. Only a name/arity check may use this.
+    Wide {
+        positional: usize,
+        names: Vec<String>,
+    },
     Unsupported,
 }
 
@@ -870,7 +898,7 @@ impl Call {
         match self.named.as_deref() {
             None => Some(&[]),
             Some(KeywordArgs::Named(names)) => Some(names),
-            Some(KeywordArgs::Unsupported) => None,
+            Some(KeywordArgs::Unsupported | KeywordArgs::Wide { .. }) => None,
         }
     }
 
