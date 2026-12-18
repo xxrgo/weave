@@ -87,6 +87,10 @@ fn previous_release(name: &str, hash: blake3::Hash) -> bool {
             "9934957fc5bc9997f403974335c63853a94e87a2b90a6774183656f658b8956d",
             "faefeba4888dd65388cb783f0d885018a44bf5edaed727ece534f8d096146aa0",
             "6d1fe3fc39c4d5a7a1430c7964165c90106e28f55a03a7f7dc00e3392a4739ab",
+            "320b97e87b11d0111bf44e3def09a21c3dbdad839cc0b5c05452c8283e595527",
+            "a8dd680898a52bf1786e20d66fc8933d8410a9b1be0f61ef4e211c13e5ef9633",
+            "f2792fa2e27780b73302cd8c390f55dca5288492e93c747179171dd3a94812fd",
+            "0e432fed091e9d518c2f6ef28c98b00f6e22f494dd9c251f1ce69cc83edfd92e",
         ],
         _ => return false,
     };

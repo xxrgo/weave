@@ -26,8 +26,10 @@ mod collections;
 mod comparisons;
 mod conditions;
 mod demand;
+mod effects;
 mod forms;
 mod growth;
+mod inputs;
 mod work;
 pub use growth::focused_cpp;
 mod handoffs;
@@ -45,8 +47,10 @@ mod prepared;
 mod ranges;
 mod receivers;
 mod representations;
+mod result_parts;
 mod result_use;
 mod setup;
+mod state;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -157,6 +161,7 @@ fn parse_with(language: tree_sitter::Language, source: &str) -> Option<Tree> {
 #[derive(Clone, Default)]
 struct Ctx {
     func: Option<usize>,
+    receiver: Option<usize>,
     test_params: Option<std::ops::Range<usize>>,
     /// Node id of the current function's body, for tail-return detection.
     body: Option<usize>,
@@ -195,8 +200,11 @@ struct Walker<'s> {
     alternatives: alternatives::Catalog,
     field_sources: Vec<crate::facts::FieldSource>,
     setup: setup::Catalog,
+    state: state::Catalog<'s>,
     ranges: ranges::Catalog,
     policies: policies::Catalog,
+    parts: result_parts::Catalog,
+    inputs: inputs::Catalog,
     receivers: receivers::Catalog,
     type_imports: Vec<(usize, String)>,
     builtin_params: HashMap<usize, Vec<String>>,
@@ -262,8 +270,11 @@ impl<'s> Walker<'s> {
             alternatives: alternatives::Catalog::default(),
             field_sources: Vec::new(),
             setup: setup::Catalog::default(),
+            state: state::Catalog::default(),
             ranges: Default::default(),
             policies: policies::Catalog::default(),
+            parts: result_parts::Catalog::default(),
+            inputs: inputs::Catalog::default(),
             receivers: receivers::Catalog::default(),
             type_imports: Vec::new(),
             builtin_params: HashMap::new(),
@@ -388,6 +399,12 @@ impl<'s> Walker<'s> {
         if self.lang == Lang::Rust {
             self.ranges.finish(&self.functions, &mut relations);
         }
+        self.state
+            .finish(self.lang, &self.functions, &mut relations, |i| {
+                self.receiver_writes
+                    .get(&i)
+                    .is_some_and(|names| names.contains("*"))
+            });
         let mut syntax = Syntax {
             receivers: Vec::new(),
             replaced_methods: Default::default(),
@@ -416,6 +433,8 @@ impl<'s> Walker<'s> {
         if self.lang == Lang::Python {
             self.receivers.finish(&mut syntax);
         }
+        self.parts.finish(&mut syntax, self.lang, root, self.src);
+        self.inputs.finish(&mut syntax, self.lang);
         syntax
     }
 
@@ -693,6 +712,9 @@ impl<'s> Walker<'s> {
 
     fn visit(&mut self, node: Node, ctx: &Rc<Ctx>) -> Plan {
         let here = start_line(node);
+        if ctx.receiver.is_some() && ctx.exits {
+            self.state.observe(node, ctx, self.lang, self.src);
+        }
         if ctx.func.is_none() {
             self.named_item(node);
             if self.lang == Lang::Rust && node.kind() == "struct_item" {
@@ -1037,9 +1059,23 @@ impl<'s> Walker<'s> {
             self.setup
                 .observe(node, self.src, self.functions.len(), &function);
             demand::observe(node, self.src, &mut function)
-        } else if self.lang == Lang::Python {
-            self.policies
-                .observe(node, self.src, self.functions.len(), &function);
+        }
+        let receiver = state::receiver(node, self.lang, &function, self.src);
+        if !is_test
+            && node.byte_range().len() <= 32768
+            && function.signature.as_ref().is_some_and(|sig| sig.instance)
+            && (self.lang == Lang::Python || receiver.is_some())
+        {
+            // Both comparisons use the same bounded list of direct statements.
+            let rows = node.child_by_field_name("body").and_then(setup::statements);
+            let i = self.functions.len();
+            self.parts
+                .observe(node, self.src, i, &function, self.lang, rows.as_deref());
+            if self.lang == Lang::Python
+                && let Some(block) = rows
+            {
+                self.policies.observe(&block, self.src, i, &function);
+            }
         }
         if let Some(sig) = &function.signature
             && let [input] = sig.parameters.as_slice()
@@ -1054,9 +1090,13 @@ impl<'s> Walker<'s> {
                 &mut self.field_sources,
             );
         }
+        if let Some(scope) = receiver {
+            self.state.methods.push((scope, self.functions.len()));
+        }
         self.functions.push(function);
         Plan::Same(Rc::new(Ctx {
             func: Some(self.functions.len() - 1),
+            receiver,
             test_params: if is_test {
                 node.child_by_field_name("parameters")
                     .or_else(|| node.child_by_field_name("parameter"))
@@ -1299,9 +1339,30 @@ impl<'s> Walker<'s> {
                     .observe(node, self.src, id, &self.functions[id], &name);
             }
         }
+        let assigned = node.parent().is_some_and(|p| {
+            matches!(
+                p.kind(),
+                "let_declaration" | "assignment" | "variable_declarator"
+            ) && p
+                .child_by_field_name("value")
+                .or_else(|| p.child_by_field_name("right"))
+                == Some(node)
+        });
+        let range_input = if (returned || assigned)
+            && let Some(i) = ctx.func
+            && ctx.exits
+            && !self.functions[i].is_test
+            && self.functions[i].calls.len() < MAX_CALLS_PER_FN
+        {
+            self.inputs
+                .observe(self.lang, self.src, node, &arg_nodes, i, &self.functions[i])
+        } else {
+            None
+        };
         self.push_call(
             ctx,
             Call {
+                range_input,
                 receiver_changed,
                 name,
                 line: at,
@@ -1340,15 +1401,7 @@ impl<'s> Walker<'s> {
                 args,
                 qualified,
                 returned,
-                assigned: node.parent().is_some_and(|p| {
-                    matches!(
-                        p.kind(),
-                        "let_declaration" | "assignment" | "variable_declarator"
-                    ) && p
-                        .child_by_field_name("value")
-                        .or_else(|| p.child_by_field_name("right"))
-                        == Some(node)
-                }),
+                assigned,
                 ..Default::default()
             },
         );

@@ -227,16 +227,8 @@ fn selected(rows: &[Node], i: usize, src: &str) -> Option<Read> {
 }
 
 impl Catalog {
-    pub(super) fn observe(&mut self, node: Node, src: &str, i: usize, f: &Function) {
-        let (Some(owner), Some(sig)) = (&f.owner, &f.signature) else {
-            return;
-        };
-        if !sig.instance || f.is_test || node.byte_range().len() > 32768 {
-            return;
-        }
-        let Some(block) = field(node, "body").and_then(statements) else {
-            return;
-        };
+    pub(super) fn observe(&mut self, block: &[Node], src: &str, i: usize, f: &Function) {
+        let Some(owner) = &f.owner else { return };
         for (at, &n) in block
             .iter()
             .enumerate()

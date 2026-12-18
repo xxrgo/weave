@@ -96,12 +96,12 @@ impl Sample {
                 "call outside selected entry"
             );
             let owner = g.function(selected);
-            // A Rust receiver method can wrap another call, e.g.
-            // self.set(Some(value)). Only count a unique, directly
-            // addressed self method. Still rebind it below. Unqualified
-            // calls, inferred receivers and duplicate hits stay ambiguous.
+            // A confirmed receiver, adapter or range constructor can
+            // distinguish a measured outer call. Rebind the exact edge
+            // below. An arbitrary second call remains ambiguous.
             let mut factory = Vec::new();
             let adapter = super::representations::adapter(g, selected, site, line, &mut factory);
+            let range = super::inputs::range_edge(g, selected, site, line);
             let same_method = adapter.is_some()
                 || g.family(selected) == 0
                     && selected.file == site.file
@@ -110,7 +110,13 @@ impl Sample {
             let mut calls = owner
                 .calls
                 .iter()
-                .filter(|c| c.line == line && (!same_method || c.name == f.name));
+                .enumerate()
+                .filter(|(i, c)| {
+                    c.line == line
+                        && range.is_none_or(|e| e.index == *i)
+                        && (!same_method || c.name == f.name)
+                })
+                .map(|(_, c)| c);
             let c = calls.next().context("missing call")?;
             ensure!(
                 calls.next().is_none(),
@@ -328,20 +334,28 @@ impl Sample {
             .projection
             .map_or(String::new(), |d| format!(" for .{d}"));
         let counts = self.summary();
-        // An observation without its own comparison can sharpen the same
-        // structural experiment. Never attribute this count to its peer.
+        // An observation can sharpen the same structural experiment. A
+        // supplied alternative must participate. Only the target is measured.
         if self.calls > 0
-            && self.work.is_none()
+            && self
+                .work
+                .as_ref()
+                .is_none_or(|w| w.used > 0 && w.used < w.made)
             && self.branch.is_none()
-            && alternative.is_none()
             && !path.reported_override
             && !path.reported_member
-            && let Some(q) = path.measured_comparison(g, task, &format!("{counts} on {label}. "))
+            && let Some(q) = path.measured_comparison(
+                g,
+                task,
+                &format!("{counts} on {label}. "),
+                alternative,
+                self.work.is_some(),
+            )
         {
             return Ok((
                 Reported {
                     calls: self.calls,
-                    work: None,
+                    work: self.work,
                     branch: None,
                 },
                 q,
@@ -432,8 +446,42 @@ impl Sample {
 }
 
 impl Route<'_> {
-    fn measured_comparison(&self, g: &Graph<'_>, task: &Task, prefix: &str) -> Option<Observation> {
-        let mut q = super::representations::observation(g, task, Some(self.selected))?;
+    fn measured_comparison(
+        &self,
+        g: &Graph<'_>,
+        task: &Task,
+        prefix: &str,
+        alternative: Option<Site>,
+        partial: bool,
+    ) -> Option<Observation> {
+        let inputs = if super::inputs::present(g.snapshot, task, Some(self.selected)) {
+            // A broader --anchor does not move a sample to the first
+            // invocation of the same worker. route() checked membership.
+            let caller = self.edge.map(|edge| {
+                task.selected(&format!("{}:{}", g.doc(edge.owner).path, g.call(edge).line))
+            });
+            super::inputs::find(
+                g,
+                caller.as_ref().unwrap_or(task),
+                Some(self.selected),
+                alternative.map(|a| (self.site, a)),
+            )
+        } else {
+            None
+        };
+        let mut q = if let Some(question) = inputs {
+            question
+        } else {
+            if partial {
+                return None;
+            }
+            super::representations::observation(
+                g,
+                task,
+                Some(self.selected),
+                alternative.map(|a| (self.site, a)),
+            )?
+        };
         // A receiver may be measured from a caller with several operations.
         // Only reuse the comparison when both measured ends participate.
         let target = g.function(self.site);
@@ -459,6 +507,11 @@ impl Route<'_> {
         proof.extend(q.evidence);
         q.evidence = proof;
         q.check.insert_str(0, prefix);
+        // The literal at the producer is optional. Keep both measured
+        // endpoints, calls and component uses before spending a slot on it.
+        if !fits(&q.check, &q.follow_up, &q.evidence, 64) {
+            q.evidence.retain(|e| e.role != "result_value");
+        }
         fits(&q.check, &q.follow_up, &q.evidence, 64).then_some(q)
     }
 

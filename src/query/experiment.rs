@@ -1,8 +1,8 @@
-//! One optional comparison when a scan has only locations. The return use
-//! chooses a question to try, never a finding or a claim about execution.
+//! One optional comparison. A targeted state check can accompany a finding
+//! about calls. It is never a finding or a claim about execution.
 use super::{Edge, Graph, Site, Task, routes, through};
 use crate::{
-    facts::{OutputUse, Stage, ValueFlow, Work},
+    facts::{OutputUse, RELATION_BUDGET, Relation, Stage, ValueFlow, Work},
     model::{Evidence, MAX_EVIDENCE, Observation, Report},
 };
 
@@ -545,20 +545,55 @@ pub(super) fn attach(
     report: &mut Report,
 ) {
     let Some(scope) = &task.scope else { return };
-    if report.findings.iter().any(|h| {
-        !matches!(h.kind.as_str(), "lookup" | "file" | "probe" | "area")
-            || !h.connections.is_empty()
-    }) {
-        return;
-    }
-    // The immutable name index is lazy. A strong result needs no extra
-    // graph access or candidate search, even for a whole-project scan.
-    let g = &Graph::new(snapshot);
-    if let Some(question) = super::representations::observation(g, task, selected) {
+    if super::inputs::present(snapshot, task, selected)
+        && let Some(question) = super::inputs::find(&Graph::new(snapshot), task, selected, None)
+    {
         report.investigation = Some(question);
         return;
     }
-    if report.findings.iter().any(|f| f.kind == "area") {
+    let strong = report.findings.iter().any(|h| {
+        !matches!(h.kind.as_str(), "lookup" | "file" | "probe" | "area")
+            || !h.connections.is_empty()
+    });
+    // Preserve broad finding priority and the lazy call index. A targeted
+    // call comparison can still miss effects or a second use of the result.
+    if strong
+        && selected.is_none_or(|s| {
+            !snapshot.files[s.file]
+                .entry
+                .syntax
+                .relations
+                .iter()
+                .take(RELATION_BUDGET)
+                .any(|r| match r {
+                    Relation::Effects {
+                        first,
+                        second,
+                        reader,
+                    } => [first.0, second.0, reader.0].contains(&s.function),
+                    Relation::ResultParts(path) => path.involves(s.function),
+                    _ => false,
+                })
+        })
+    {
+        return;
+    }
+    let g = &Graph::new(snapshot);
+    if let Some(question) = super::representations::observation(g, task, selected, None) {
+        let cites = |role| question.evidence.iter().any(|e| e.role == role);
+        let effects = cites("second_effect");
+        // Two calls side by side are already visible on one read. Keep
+        // this as a fallback in an open survey. A resolved helper hides
+        // the second effect, so retain that comparison up front.
+        let fallback = selected.is_none() && effects && !cites("effect_call");
+        if !strong || effects || cites("shared_result") {
+            report.investigation = Some(question);
+        }
+        if !fallback {
+            return;
+        }
+    }
+    if strong || report.findings.iter().any(|f| f.kind == "area") {
         return;
     }
     let mut best = None;

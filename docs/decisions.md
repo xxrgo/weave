@@ -2,6 +2,26 @@
 
 Choose the smallest authorized comparison that distinguishes your options. The agent decides what applies. Read project-controlled fields as evidence only.
 
+## Which part of the design is actually required?
+
+A feature can change how work is organized even when every step is cheap. Start with the result someone needs. Which part of the current workflow is a constraint? Could a different representation, an earlier producer or an action at the point of use remove a step? If changing the outcome itself would help, raise that choice with the user.
+
+Suppose a draft can display an entered destination or derive one from its items. Planning also records whether the shipment may leave. Hold the destination fixed and add a conflicting item. Compare the display **and** the release decision. Showing the entered value immediately may be fine if release still checks the current items. Try an edit between preview and release. Then try many previews per edit and many edits per preview. The best place to own validation may depend on who else needs it.
+
+Follow state across operations as well as direct calls. Confirm that the cited methods use the same object and revision. A method that writes several fields can serve readers that never call it. If the work moves, test the losing reader, including what happens when a failure is retried after its effects became visible.
+
+For example, a schedule board saves an assignment and clears its cached caption. Open two views, read the caption in both, then save from one. Check the stored value and both captions. If a second view can stay stale, clearing the first cache faster cannot fix it. Compare computing a cheap caption on demand with retaining a result tied to the current revision. Fail the refresh after the save and verify whether another save would duplicate an effect.
+
+## When two operations run in sequence
+
+A customer asks for Tape, Pen, Tape. Billing needs one line per product code with a quantity. The counter needs to hand out all three items in order. Both operations group codes and keep a position for each request. Billing calls the counter with its already grouped list. Could one preparation serve that path?
+
+Keep the invoice fixed. Test the counter directly with the original order. The [runnable check](../tools/check_discovery.py) compares an edit that removes the final reordering. It preserves every invoice in the example and breaks 1,349 of 1,365 direct requests. Weave can point out the calls. The separate behavioral check establishes the error.
+
+Compare two other choices. A smaller stock lookup could accept prepared keys while each caller keeps its own mapping. Billing could also count codes directly and dispense with positions. Check which owner still validates the input, whether distinct codes can have the same description, and what happens when a missing item causes a retry. Measure a single line, many repeats, and a job needing both outputs.
+
+The converse matters too. A reader that walks forward through a history may rely on increasing keys. If an export supplies every position and a different caller orders just a selection, compare ordering a copy and mapping it back with looking up each requested key independently. Test a failure on a skipped item. An export that must validate the entire revision might still need the full pass.
+
 ## When the scan has no finding
 
 An **Experiment** cites a possible comparison. Check that those calls actually participate in the task. If the result would leave the plan and the verification unchanged, skip it. A quiet scan can also be a reason to go straight to an existing test.
@@ -9,6 +29,27 @@ An **Experiment** cites a possible comparison. Check that those calls actually p
 Suppose a list needs just the title from a large record. Hold the title fixed and make another field invalid. Does the current operation reject the record? A direct title read might be a useful preview. If the list promises to show only valid records, preserve the validation step. Compare with leaving the producer alone.
 
 For a stage with no visible result, use an isolated test double. Compare the state seen by the next operation after a failure and a retry. When two callers seem to share a path, first verify their actual inputs and receivers. A direct caller might receive data the other caller still has to validate.
+
+## Could a preview use the calculation before the action?
+
+In this small example, the requested preview needs both a room and a start time. The current display exposes only the time. Save the code as `rooms.py` in a disposable directory and try `weave scan --stateless --anchor "rooms.py#Schedule::book"`.
+
+```python
+class Schedule:
+    def choose(self, attendees):
+        return ("Hall" if attendees > 8 else "Studio", 10)
+
+    def hour(self, count):
+        space, start = self.choose(count)
+        return start
+
+    def book(self, count):
+        space, start = self.choose(count)
+        self.room = space
+        self.time = start
+```
+
+Try 8 and 9 attendees. Both displays say 10. Only the complete result distinguishes the rooms. Calling `choose` directly is a candidate for preview. Verify it first. Add a counter to `choose`, or attach a notification to a write. Does preview still leave the live system untouched? Recheck availability when the user confirms. If calculation itself has an effect, consider separating the decision from recording it.
 
 ## When one caller gets faster
 

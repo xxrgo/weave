@@ -202,10 +202,18 @@ pub(super) fn delegates(g: &Graph<'_>, edge: Edge) -> bool {
 }
 
 pub(super) fn cyclic(g: &Graph<'_>, site: Site, path: &[Edge]) -> bool {
-    g.function(site).calls.iter().any(|c| {
+    g.function(site).calls.iter().enumerate().any(|(index, c)| {
         let same = c.name == g.function(site).name
             || path.iter().any(|e| c.name == g.function(e.owner).name);
         if !same {
+            return false;
+        }
+        if c.qualified
+            && g.family(site) == 0
+            && let Ok(dest) = super::routes::resolve(g, Edge { owner: site, index })
+            && dest != site
+            && path.iter().all(|e| e.owner != dest)
+        {
             return false;
         }
         // A wrapper can use the same exported spelling as an explicitly

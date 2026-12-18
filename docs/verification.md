@@ -23,12 +23,17 @@ The packaging tool selects explicit input files, compares archive members and ha
 
 ## Evidence from this build
 
-Windows x86-64, Rust 1.96.0 and Python 3.13.1. The functional suite passed 488 Rust tests and four separate example checks. The browser check passed in headless Chromium 134.0.6998.35, WebKit 18.4 and Firefox 135.0. Tests cover the following journeys.
+Windows x86-64, Rust 1.96.0 and Python 3.13.1. The functional suite passed 538 Rust tests and four separate example checks. The browser check passed in headless Chromium 134.0.6998.35, WebKit 18.4 and Firefox 135.0. Tests cover the following journeys.
 
 | Journey | What was checked |
 | --- | --- |
 | Source handoff | Project-relative symbols, owners, diagnostic positions and ranges from existing tools. No prompt or external program is required. Missing names stay scoped. Exact text remains available without a parser. |
+| Ranges crossing declarations | Keep the entry unresolved and offer bounded, reusable anchors. Exclude missing names, ambiguous definitions and invalid windows. |
+| Request order | Compare two inputs to a shared loop, check the later keyed write and try misleading bindings. Exercise measurements through a nested range, exact source coordinates, edits, reversions and prepared queries. |
+| Composed operations | Check which unpacked result goes to the next operation. Exercise independent callers, imported suppliers, conflicting bindings and changes that leave a call in place. The offline discovery script independently checks all 1,365 generated customer orders. |
 | A larger intervention | Start at either end of a call. Recognize a possible batch calculation or an early exit. Withhold misleading proposals for changing arguments, deferred work and dependent conditions. |
+| State shared by different operations | Check two possible suppliers and a decision that still depends on one of them. Exercise a second effect and a separate reader through direct calls or one helper. Check conflicting writers, different receivers, source ranges, identical line numbers, changed proposals, restored evidence and prepared answers. |
+| Calculation before an action | Follow an unpacked result into a return and separate receiver assignments. Check position changes, explicit arguments, strict missing-value branches, Rust variants, altered method bindings, measured calls and proposal replay. |
 | Test evidence | Separate flag examples, an in-memory combined case and negative controls for dynamic inputs, aliases, mocks, ambiguous calls and foreign packages |
 | Measurement limits | Exact arithmetic on reported observations, rejected invalid input, independent workloads and withdrawal after a source or fixture change |
 | First ordinary request | Fresh checkout, direct JSON and terminal queries, same prompt after an edit, ordinary and exaggerated wording, diagnostic and path anchors, and evidence against apparent duplicate work |

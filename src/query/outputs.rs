@@ -19,6 +19,52 @@ impl Origin {
     }
 }
 
+/// Use the same visibility and module checks for an unpacking inside
+/// another consumer. An import is evidence of spelling, not dispatch.
+pub(super) fn unpack_origin(g: &Graph<'_>, a: Edge, b: Edge) -> Option<Evidence> {
+    let definition = |e: Edge| {
+        let c = g.call(e);
+        let sy = &g.doc(e.owner).entry.syntax;
+        let origin = origin(g, e.owner, &c.name, c.receiver.as_deref())?;
+        if c.args.iter().any(|v| v.starts_with('*')) {
+            return None;
+        }
+        if origin.module == g.doc(e.owner).path {
+            let f = sy
+                .functions
+                .iter()
+                .find(|f| f.owner.is_none() && f.name == c.name && f.start == origin.line)?;
+            if let Some(sig) = &f.signature {
+                c.omitted(sig)?;
+            } else {
+                // Keyword-only Python declarations can lack a positional
+                // signature. Require all lexical parameters to be supplied.
+                let parameters = f.lexical_params.as_ref()?;
+                let keys = c.keywords()?;
+                let n = c.args.len().checked_sub(keys.len())?;
+                if parameters.len() != c.args.len()
+                    || keys.is_empty()
+                    || !parameters[n..]
+                        .iter()
+                        .all(|p| keys.iter().filter(|k| *k == p).count() == 1)
+                {
+                    return None;
+                }
+            }
+        }
+        (!sy.type_imports
+            .iter()
+            .any(|(i, _)| sy.imports.get(*i).is_some_and(|v| v.line == origin.line)))
+        .then_some(origin)
+    };
+    let first = definition(a)?;
+    let other = definition(b)?;
+    (first.matches(&other) && first.line == other.line).then(|| {
+        g.doc(a.owner)
+            .cite(first.line, &g.call(a).name, "producer_origin")
+    })
+}
+
 fn module_key(g: &Graph<'_>, s: Site, module: &str) -> Option<String> {
     let doc = g.doc(s);
     match super::routes::unique_module(g, doc, module).ok()? {

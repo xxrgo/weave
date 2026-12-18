@@ -652,6 +652,70 @@ def check_field_sources(binary, root):
           "kept the counts equal but changed their units.")
 
 
+def check_request_order(binary, root):
+    """Test the separate public entry even when every composed call passes."""
+    def run(*args, stdin=None):
+        return json.loads(subprocess.check_output(
+            [binary, *args, "--json"], cwd=root, input=stdin,
+            env={**os.environ, "PATH": ""}, timeout=20,
+        ))
+
+    source = """def organize(requests):
+    keys = sorted(set(requests))
+    position = {key: i for i, key in enumerate(keys)}
+    return keys, [position[key] for key in requests]
+
+def pick(stock, requests):
+    keys, order = organize(requests)
+    rows = [stock[key] for key in keys]
+    return [rows[i] for i in order]
+
+def invoice(stock, requests):
+    keys, order = organize(requests)
+    rows = pick(stock, keys)
+    counts = [0] * len(keys)
+    for index in order:
+        counts[index] += 1
+    return list(zip(rows, counts))
+"""
+    # Only these fixed programs are executed. No report text becomes code.
+    proposal = source.replace("return [rows[i] for i in order]", "return rows")
+    def program(text):
+        ns = {}
+        exec(text, ns)
+        return ns
+
+    file = root / "orders.py"
+    file.write_bytes(source.encode())
+    focus = ["--anchor", "orders.py#invoice"]
+    cold = run("scan", "--stateless", *focus)
+    question = cold["investigation"]
+    roles = {v["role"] for v in question["evidence"]}
+    assert {"first_unpack", "composed_call", "second_unpack"} <= roles
+    assert not (root / ".weave").exists()
+    run("setup")
+    assert run("scan", *focus)["investigation"] == question
+    replay = run("what-if", "--scan", *focus, "--replace", file.name,
+                 stdin=proposal.encode())
+    assert replay["replay_experiment"]["reason"] == "shared_path_changed"
+    assert file.read_bytes() == source.encode()
+
+    original, broken = program(source), program(proposal)
+    stock = ["Pen", "Paper", "Clips", "Tape"]
+    total = failures = 0
+    for length in range(6):
+        for order in itertools.product(range(len(stock)), repeat=length):
+            expected = [stock[i] for i in order]
+            bill = [(v, order.count(i)) for i, v in enumerate(stock) if i in order]
+            assert original["pick"](stock, order) == expected
+            assert original["invoice"](stock, order) == broken["invoice"](stock, order) == bill
+            failures += broken["pick"](stock, order) != expected
+            total += 1
+    assert (failures, total) == (1349, 1365)
+    print(question["check"])
+    print(f"All {total} invoices agreed. The shortcut broke {failures} direct orders.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -674,6 +738,8 @@ def main():
         check_export(args.binary.resolve(strict=True), Path(tmp))
     with tempfile.TemporaryDirectory() as tmp:
         check_shared_producer(args.binary.resolve(strict=True), Path(tmp))
+    with tempfile.TemporaryDirectory() as tmp:
+        check_request_order(args.binary.resolve(strict=True), Path(tmp))
     with tempfile.TemporaryDirectory() as tmp:
         check_field_sources(args.binary.resolve(strict=True), Path(tmp))
 

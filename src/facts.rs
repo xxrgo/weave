@@ -126,8 +126,44 @@ impl Syntax {
     }
 }
 
+/// Maximum number of file-local comparisons inspected in one investigation.
+pub(crate) const RELATION_BUDGET: usize = 128;
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum Relation {
+    /// Two direct calls pass a generated sequence and a locally ordered
+    /// input to the same parameter. Rebind both calls before presenting it.
+    InputOrder {
+        generated: (usize, usize),
+        ordered: (usize, usize),
+        sort: u32,
+        slot: usize,
+        producer: usize,
+        visit: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        keyed: Option<(u32, u32)>,
+    },
+    /// The first consumer has a later call to the second. Both unpack
+    /// results of the same spelling. Neither data flow nor execution follows.
+    Composed {
+        first: (usize, usize),
+        second: (usize, usize),
+        link: usize,
+        width: usize,
+        /// A simple local from the unpack passed directly to the next call.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        passed: Option<usize>,
+    },
+    StateChoice(Box<StateChoice>),
+    ResultParts(Box<ResultParts>),
+    /// Local (function, call) indices. If the second effect lives in a
+    /// helper, the immediately following call in the first method must
+    /// resolve to that helper before this comparison is shown.
+    Effects {
+        first: (usize, usize),
+        second: (usize, usize),
+        reader: (usize, usize),
+    },
     SavedRange(Box<SavedRange>),
     StateInstall {
         installer: usize,
@@ -174,6 +210,59 @@ pub enum Relation {
         traverse: u32,
         member: String,
     },
+}
+
+/// A direct unpack, optionally through one local and a missing-value exit.
+/// The span begins at the method name and includes the unpack. Both names
+/// are identical to the producer's, so keep only their source coordinates.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Unpack {
+    pub function: usize,
+    pub line: u32,
+    pub column: u32,
+    pub end: u32,
+}
+
+/// One caller returns a slot. Another assigns the slots to receiver fields.
+/// Writes are in unpacking order, which can differ from execution order.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct ResultParts {
+    pub producer: usize,
+    /// An explicit final tuple or list, if present. The unpacking itself
+    /// does not imply that the producer returns any particular type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<(u32, u32)>,
+    pub reader: Unpack,
+    pub writer: Unpack,
+    pub returned: u32,
+    pub slot: usize,
+    pub writes: Vec<(String, u32)>,
+}
+
+impl ResultParts {
+    pub fn involves(&self, function: usize) -> bool {
+        [self.producer, self.reader.function, self.writer.function].contains(&function)
+    }
+}
+
+/// Direct accesses within a single lexical receiver. They establish neither
+/// an order of execution nor that a particular write supplies a runtime read.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct FieldUse {
+    pub name: String,
+    pub writer: usize,
+    pub write: u32,
+    pub reader: usize,
+    pub read: u32,
+}
+
+/// Two possible sources for one return. One of the writers also assigns
+/// a different field tested by a separate method.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct StateChoice {
+    pub alternate: FieldUse,
+    pub result: FieldUse,
+    pub guard: FieldUse,
 }
 
 /// One receiver appends to a buffer. Separate consumers use the recorded
@@ -686,8 +775,18 @@ pub enum KeywordArgs {
     Unsupported,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub enum RangeInput {
+    Bound,
+    Length,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Call {
+    /// One nested range(n) or range(len(x)) in a direct Python assignment
+    /// or return. It can disambiguate a measured line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range_input: Option<RangeInput>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outside_binding: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

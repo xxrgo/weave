@@ -201,6 +201,61 @@ fn selected_entry(g: &Graph<'_>, site: Site, task: &Task, report: &mut Report) {
     }
 }
 
+// A source window may end in the next operation. Never promote one
+// overlapping function to the selected entry or infer a call between them.
+fn narrower(doc: &Document, task: &Task, report: &mut Report) {
+    let Some((_, lo, hi)) = task.location() else {
+        return;
+    };
+    let Some(scope) = report.coverage.scope.as_mut() else {
+        return;
+    };
+    if doc.text_only || scope.entry.as_deref() != Some("unresolved") || lo == hi {
+        return;
+    }
+    let syntax = &doc.entry.syntax;
+    let before = report.follow.len();
+    for f in syntax
+        .functions
+        .iter()
+        .filter(|f| f.start <= hi && lo <= f.end)
+        .take(LIMIT)
+    {
+        if !super::experiment::label(&f.name) {
+            continue;
+        }
+        let target = anchor(doc, f);
+        let Some((_, selector)) = target.rsplit_once('#') else {
+            continue;
+        };
+        if syntax
+            .functions
+            .iter()
+            .filter(|v| v.selected_by(selector))
+            .take(2)
+            .count()
+            != 1
+            || syntax.items.iter().any(|item| item.selected_by(selector))
+        {
+            continue;
+        }
+        add(
+            &mut report.follow,
+            Follow {
+                relation: "narrow".into(),
+                anchor: target,
+                from: doc.cite(lo.max(f.start), &f.name, "overlap"),
+                to: doc.cite(f.start, &f.name, "definition"),
+                also_from: None,
+            },
+        );
+    }
+    if report.follow.len() > before {
+        scope.next =
+            Some("The range extends beyond one operation. Choose a narrower anchor below.".into());
+    }
+}
+
 fn live(mut report: Report, s: &Snapshot, task: &Task) -> Report {
     if task.scope.is_none() {
         return report;
@@ -238,6 +293,7 @@ fn live(mut report: Report, s: &Snapshot, task: &Task) -> Report {
             if task.location().is_some() && !doc.entry.syntax.callbacks.is_empty() {
                 super::continuation::callbacks(&Graph::new(s), file, task, &mut report)
             }
+            narrower(doc, task, &mut report);
             return report;
         };
         if matches.next().is_some() {

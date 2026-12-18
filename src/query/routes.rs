@@ -185,6 +185,43 @@ fn rust_module(g: &Graph<'_>, from: &Document, to: &Document, origin: &str) -> b
     false
 }
 
+// A direct super::sibling::function call in a file-level function. Require
+// one conventional parent and confirm BOTH module declarations against
+// their files. A matching directory or a same-named export is insufficient.
+fn rust_sibling(g: &Graph<'_>, from: &Document, to: &Document, name: &str) -> bool {
+    if name.is_empty() || name.contains("::") {
+        return false;
+    }
+    let Some(path) = from
+        .path
+        .strip_suffix("/mod.rs")
+        .or_else(|| from.path.strip_suffix(".rs"))
+    else {
+        return false;
+    };
+    let (folder, child) = path.rsplit_once('/').unwrap_or(("", path));
+    if matches!(child, "lib" | "main" | "mod") || child == name {
+        return false;
+    }
+    let (flat, nested) = if folder.is_empty() {
+        ("lib.rs".to_owned(), "main.rs".to_owned())
+    } else if folder == "src" || folder.ends_with("/src") {
+        (format!("{folder}/lib.rs"), format!("{folder}/main.rs"))
+    } else {
+        (format!("{folder}.rs"), format!("{folder}/mod.rs"))
+    };
+    let parent = match (document(g, &flat), document(g, &nested)) {
+        (Some(p), None) | (None, Some(p)) => p,
+        _ => return false,
+    };
+    let modules = &parent.entry.syntax.modules;
+    let unique = |part: &str| modules.iter().filter(|(m, _)| m == part).take(2).count() == 1;
+    unique(child)
+        && unique(name)
+        && rust_module(g, parent, from, child)
+        && rust_module(g, parent, to, name)
+}
+
 /// Check competing Python roots before looking at which one happens to
 /// define the requested name. An empty competing module matters too.
 fn python_origin(g: &Graph<'_>, from: &Document, to: &Document, origin: &str) -> bool {
@@ -378,7 +415,13 @@ pub(super) fn target(
                     prefix == "self"
                 } else {
                     dest.signature.as_ref().is_some_and(|sig| sig.exported)
-                        && rust_module(g, from, doc, prefix)
+                        && match prefix.strip_prefix("super::") {
+                            Some(name) => {
+                                owner.is_some_and(|s| g.function(s).owner.is_none())
+                                    && rust_sibling(g, from, doc, name)
+                            }
+                            None => rust_module(g, from, doc, prefix),
+                        }
                 }
             } else {
                 false
@@ -506,7 +549,7 @@ pub(super) fn walk(g: &Graph<'_>, root: Site, task: &super::Task) -> Walk {
         && !g.doc(root).entry.syntax.incomplete
         && g.function(root).lexical_params.is_some()
         && same_scope(g, root);
-    if !(eligible(g, root) || selected_body) || super::through::cyclic(g, root, &[]) {
+    if !(eligible(g, root) || selected_body) {
         return walk;
     }
     let mut seen = BTreeSet::from([root]);
@@ -528,6 +571,11 @@ pub(super) fn walk(g: &Graph<'_>, root: Site, task: &super::Task) -> Walk {
                 },
                 Stop::Limit,
             ));
+            continue;
+        }
+        // A blocked or ambiguous recursive path does not restore a
+        // complete survey of an entry that already exceeded the budget.
+        if via.is_none() && super::through::cyclic(g, root, &[]) {
             continue;
         }
         for (index, call) in &mut candidates {

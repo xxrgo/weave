@@ -44,6 +44,8 @@ python -B tools/check_discovery.py $weave
 
 In a temporary checkout, Weave finds a renderer that reads a style for every row. Can it read the style only when the first row needs it? For 4,096 rows with a fixed style, the check confirms that 4,096 calls become one and every label stays identical. It rejects the shortcut for a changing style. The count describes this example and gives no wall-time or productivity estimate.
 
+The same command checks a customer order. An invoice already sends sorted, distinct product codes to the counter. Removing the step that restores order still gets every bill right, but the counter can hand out two items when the customer ordered three. The check exercises both entries on 1,365 orders. See [when two operations run in sequence](docs/decisions.md#when-two-operations-run-in-sequence).
+
 ## Ask an existing agent to set it up
 
 > Set up Weave here. Use the embedded initialization guide, trace real code and checks, retain worthwhile source-bound findings if permitted, and verify an ordinary request in a fresh process. Tell me what is indexed, what you investigated and how evidence will reach the next task.
@@ -65,7 +67,7 @@ Preview the short project instruction with `weave guide project`. To install the
 
 An explicit `setup --codex` adds a project-only Codex `UserPromptSubmit` handler. It passes a bounded data summary, never a blocking decision. Review the executable path and project configuration first. The host separately requires hook trust. A configured command alone cannot prove live delivery. `weave unhook` removes the matching unedited entry. See [delivery and privacy](docs/architecture.md#delivery-and-privacy) and the [Codex hooks reference](https://developers.openai.com/codex/hooks/).
 
-When upgrading a prepared project, rerun `setup --skills` or `setup --instructions` where authorized. Weave recognizes exact previous bundled workflows and preserves local edits. Ordinary queries never edit the installed skills. This build uses extractor generation 36. Update all readers of the same checkout together. The next prepared query rebuilds the older derived index. Retained decisions live separately.
+When upgrading a prepared project, rerun `setup --skills` or `setup --instructions` where authorized. Weave recognizes exact previous bundled workflows and preserves local edits. Ordinary queries never edit the installed skills. This build uses extractor generation 41. Update all readers of the same checkout together. The next prepared query rebuilds the older derived index. Retained decisions live separately.
 
 Explicit workflow installation checks for existing skill and instruction conflicts before preparing the index. If someone edits a file during setup or a later write fails, inspect the reported error and the current project state before retrying.
 
@@ -107,6 +109,8 @@ Ordinary scans then bring relevant reported constraints, test references and rea
 
 ## During an ordinary request
 
+**Which work can change hands?** A draft might already contain a destination that someone wants to preview. The planning step also decides whether the shipment can leave. Even when those operations never call each other, Weave can [connect the fields they use](docs/architecture.md#when-a-different-reader-depends-on-the-same-work). Keep the displayed destination fixed and try an item that must block release. That test can distinguish an immediate preview from a shortcut that loses validation.
+
 The existing agent chooses the outcome and scope. A request such as “optimize my game” can start with `weave scan --metric time`. The command accepts no prompt. If the agent already knows the relevant files or symbol, it can start there. A contract, editor selection, trace, source search and test location all use the same interface.
 
 ```powershell
@@ -117,6 +121,8 @@ The existing agent chooses the outcome and scope. A request such as “optimize 
 ```
 
 Choose real project-relative paths. A repeated `--path` sets the entry areas for one comparison. A supported call path may leave the area with every hop cited. Use `--anchor` instead for a single operation or source range. `--metric` accepts `time`, `throughput` or `memory` and is optional. Use `--limit` for one to five findings. A structural lead can identify where to measure without proving the cost.
+
+If a range crosses definitions, look for `narrow` links and choose the operation to inspect. Weave leaves that range unresolved. A [comparison of two callers](docs/architecture.md#processing-order-and-request-order) can reveal why the order a reader needs differs from the order its caller requested. Try a later key, an earlier one and the later key again.
 
 **An empty finding list can still include one experiment.** For example, a new export needs to preserve the difference between a missing value and a blank label. The [runnable example](tools/check_discovery.py) starts with a plain `weave scan`.
 

@@ -9,6 +9,21 @@ use super::{
 use crate::facts::{Call, Callback, Import, Signature};
 use std::collections::BTreeSet;
 
+// A directory match cannot establish which file an attributed module
+// loads. Comments between the attribute and declaration have no effect.
+fn plain_module(mut node: Node) -> bool {
+    for _ in 0..super::MAX_TAIL_SCAN {
+        let Some(prev) = node.prev_named_sibling() else {
+            return true;
+        };
+        if !super::lang::is_comment(prev.kind()) {
+            return prev.kind() != "attribute_item";
+        }
+        node = prev;
+    }
+    false
+}
+
 /// A write to self or one of its immediate objects. Keep both identities.
 /// A special attribute can change dispatch for every method on that object.
 pub(super) fn receiver_write<'a>(target: Node, src: &'a str) -> Option<(Option<&'a str>, &'a str)> {
@@ -354,9 +369,7 @@ impl Walker<'_> {
             && node.kind() == "mod_item"
             && parent == Some("source_file")
             && field(node, "body").is_none()
-            && node
-                .prev_named_sibling()
-                .is_none_or(|n| n.kind() != "attribute_item")
+            && plain_module(node)
             && let Some(id) = field(node, "name").and_then(|v| path(v, self.src))
         {
             if self.modules.len() >= super::MAX_SITES_PER_FN {

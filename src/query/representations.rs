@@ -6,7 +6,7 @@ use super::{
     routes,
 };
 use crate::{
-    facts::{GuardedCall, MemberCall, Relation},
+    facts::{GuardedCall, MemberCall, RELATION_BUDGET, Relation, ResultParts},
     model::{Evidence, Observation},
 };
 
@@ -43,6 +43,99 @@ fn pair(g: &Graph<'_>, file: usize, readers: &[GuardedCall; 2]) -> Option<([Edge
     let (a, target) = bound(g, file, &readers[0])?;
     let (b, other) = bound(g, file, &readers[1])?;
     (target == other && a.owner != b.owner).then_some(([a, b], target))
+}
+
+// Measured and unmeasured comparisons must resolve exactly the same
+// method and both uses. A matching method name alone is insufficient.
+fn part_sites(
+    g: &Graph<'_>,
+    file: usize,
+    path: &ResultParts,
+    selected: Option<Site>,
+    proof: &mut Vec<Evidence>,
+) -> Option<[Site; 3]> {
+    if selected.is_some_and(|s| s.file != file || !path.involves(s.function)) {
+        return None;
+    }
+    let producer = declared(g, file, path.producer)?;
+    let reader = declared(g, file, path.reader.function)?;
+    let writer = declared(g, file, path.writer.function)?;
+    let doc = g.doc(producer);
+    let syntax = &doc.entry.syntax;
+    let source = g.function(producer);
+    let owner = source.owner.as_deref()?;
+    if syntax.masked.contains(owner)
+        || !(2..=4).contains(&path.writes.len())
+        || path.slot >= path.writes.len()
+    {
+        return None;
+    }
+    proof.push(g.cite(producer, source.start, "shared_result"));
+    for (site, unpack, role) in [
+        (reader, &path.reader, "reader_call"),
+        (writer, &path.writer, "writer_call"),
+    ] {
+        if syntax.replaced(owner, &g.function(site).name)
+            || bind_call(g, site, &source.name, unpack.line, None, true)?.1 != producer
+        {
+            return None;
+        }
+        let mut span = doc.cite(unpack.line, &source.name, role);
+        span.column = Some(unpack.column);
+        span.end_line = (unpack.end > unpack.line).then_some(unpack.end);
+        proof.push(span);
+    }
+    proof.push(g.cite(reader, path.returned, "returned_part"));
+    for (slot, (field, line)) in path.writes.iter().enumerate() {
+        if !label(field) {
+            return None;
+        }
+        let role = if slot == path.slot {
+            "matching_write"
+        } else {
+            "other_write"
+        };
+        proof.push(doc.cite(*line, field, role));
+    }
+    Some([producer, reader, writer])
+}
+
+fn parts(
+    g: &Graph<'_>,
+    file: usize,
+    path: &ResultParts,
+    selected: Option<Site>,
+    proof: &mut Vec<Evidence>,
+) -> Option<(u8, String, String)> {
+    let [producer, reader, writer] = part_sites(g, file, path, selected, proof)?;
+    let source = g.function(producer);
+    let (same, _) = &path.writes[path.slot];
+    let (other, _) = &path.writes[usize::from(path.slot == 0)];
+    let (read, write, make) = (
+        &g.function(reader).name,
+        &g.function(writer).name,
+        &source.name,
+    );
+    let check = format!(
+        "{read} returns part {} after unpacking {make}'s result. {write} stores it in .{same} and another part in .{other}. Could you use the full result before those writes?",
+        path.slot + 1
+    );
+    let probe = format!(
+        "Match inputs and dispatch. Hold the return fixed and vary the part for .{other}. Call {make} alone, then unpack. Does either step change state or notify observers? Undo may leave notifications. Test both caller orders, misses and failures."
+    );
+    // The literal is extra corroboration. Reserve space for the measured
+    // call or metric before adding it. Never trim either consumer.
+    if let Some((line, end)) = path.value
+        && line != source.start
+    {
+        let mut value = g.cite(producer, line, "result_value");
+        value.end_line = (end > line).then_some(end);
+        proof.push(value);
+        if !fits(&check, &probe, proof, 160) {
+            proof.pop();
+        }
+    }
+    Some((4, check, probe))
 }
 
 fn shared(
@@ -104,6 +197,55 @@ fn compare(
 ) -> Option<(u8, String, String)> {
     let site = |i| declared(g, file, i);
     match *relation {
+        Relation::InputOrder { .. } | Relation::Composed { .. } => None,
+        Relation::ResultParts(ref path) => parts(g, file, path, selected, proof),
+        Relation::Effects {
+            first,
+            second,
+            reader,
+        } => super::effects::compare(g, file, [first, second, reader], selected, proof),
+        Relation::StateChoice(ref choice) => {
+            let (alt, main, guard) = (&choice.alternate, &choice.result, &choice.guard);
+            let reader = site(main.reader)?;
+            let supplier = site(main.writer)?;
+            let other = site(alt.writer)?;
+            let dependent = site(guard.reader)?;
+            let group = [reader, supplier, other, dependent];
+            if selected.is_some_and(|s| !group.contains(&s))
+                || group
+                    .iter()
+                    .any(|&s| g.function(s).owner != g.function(reader).owner)
+            {
+                return None;
+            }
+            let doc = g.doc(reader);
+            for (path, write, read) in [
+                (alt, "alternate_write", "alternate_read"),
+                (main, "state_write", "state_read"),
+                (guard, "guard_write", "guard_read"),
+            ] {
+                if !label(&path.name) {
+                    return None;
+                }
+                proof.push(doc.cite(path.write, &path.name, write));
+                proof.push(doc.cite(path.read, &path.name, read));
+            }
+            let get = &g.function(reader).name;
+            let build = &g.function(supplier).name;
+            let prepare = &g.function(other).name;
+            let check = &g.function(dependent).name;
+            Some((
+                3,
+                format!(
+                    "{get} reads .{} assigned by {prepare} or .{} assigned by {build}. Could {get} use {prepare}'s result before {build} runs?",
+                    alt.name, main.name
+                ),
+                format!(
+                    "{check} tests .{}, also assigned by {build}. Verify the same receiver and order. Keep {get}'s output fixed and change the input to {check}. Compare both paths alone and together after an edit. Who still needs {build}, and when?",
+                    guard.name
+                ),
+            ))
+        }
         Relation::SavedRange(ref range) => {
             let writer = site(range.writer)?;
             let read = site(range.read.function)?;
@@ -301,12 +443,13 @@ pub(super) fn observation(
     g: &Graph<'_>,
     task: &Task,
     selected: Option<Site>,
+    comparison: Option<(Site, Site)>,
 ) -> Option<Observation> {
     let scope = task.scope.as_ref()?;
     let metric = scope.metric.unwrap_or("outcome");
     let mut best = None;
     let mut score = 0;
-    let mut remaining = 128;
+    let mut remaining = RELATION_BUDGET;
     let files = selected.map_or(0..g.snapshot.files.len(), |s| s.file..s.file + 1);
     for file in files {
         let doc = &g.snapshot.files[file];
@@ -322,6 +465,24 @@ pub(super) fn observation(
                 return best;
             }
             remaining -= 1;
+            // An explicitly supplied pair must name these exact methods.
+            // Owners on one physical line can have identical source spans.
+            if let Some((at, other)) = comparison {
+                let matches = at.file == file
+                    && other.file == file
+                    && match relation {
+                        Relation::StateChoice(s) => {
+                            s.result.writer == at.function && s.alternate.writer == other.function
+                        }
+                        Relation::ResultParts(s) => {
+                            s.involves(at.function) && s.involves(other.function)
+                        }
+                        _ => false,
+                    };
+                if !matches {
+                    continue;
+                }
+            }
             let mut evidence = Vec::new();
             let Some((rank, check, mut follow_up)) =
                 compare(g, file, relation, selected, &mut evidence)
@@ -373,7 +534,14 @@ pub(super) fn adapter(
     if owner.file != target.file || g.family(owner) != 0 {
         return None;
     }
-    for relation in g.doc(owner).entry.syntax.relations.iter().take(128) {
+    for relation in g
+        .doc(owner)
+        .entry
+        .syntax
+        .relations
+        .iter()
+        .take(RELATION_BUDGET)
+    {
         let Relation::Conversion {
             entry,
             create,
@@ -416,10 +584,52 @@ pub(super) fn adapter(
     None
 }
 
-// Only the reported call is measured. Keep both candidate initializers visible.
+// Only the reported call is measured. Keep the caller's work or branch
+// check intact when adding a second, independently resolved consumer.
 pub(super) fn contrast(g: &Graph<'_>, edge: Edge, target: Site, q: &mut Observation) {
     let file = edge.owner.file;
-    for relation in g.doc(edge.owner).entry.syntax.relations.iter().take(128) {
+    for relation in g
+        .doc(edge.owner)
+        .entry
+        .syntax
+        .relations
+        .iter()
+        .take(RELATION_BUDGET)
+    {
+        if let Relation::ResultParts(path) = relation {
+            let c = g.call(edge);
+            if target.file != file
+                || target.function != path.producer
+                || q.evidence.iter().any(|e| e.role == "suggested_alternative")
+                || c.name != g.function(target).name
+                || ![path.reader, path.writer]
+                    .iter()
+                    .any(|u| u.function == edge.owner.function && u.line == c.line)
+            {
+                continue;
+            }
+            let mut proof = Vec::new();
+            if let Some([_, reader, writer]) =
+                part_sites(g, file, path, Some(edge.owner), &mut proof)
+            {
+                proof.retain(|e| {
+                    !q.evidence.iter().any(|a| {
+                        a.path == e.path
+                            && a.line == e.line
+                            && a.symbol == e.symbol
+                            && matches!(a.role.as_str(), "reported_call" | "reported_target")
+                    })
+                });
+                let note = format!(
+                    "Hold {}'s return fixed and vary another part stored by {}. Could {} supply both without changing state or notifying observers?",
+                    g.function(reader).name,
+                    g.function(writer).name,
+                    c.name
+                );
+                super::consumers::extend(q, &note, &proof);
+                return;
+            }
+        }
         let Relation::SharedStart { readers } = relation else {
             continue;
         };

@@ -126,16 +126,21 @@ fn replay_experiment(
                 matches!(
                     e.role.as_str(),
                     "other_read"
+                        | "guard_write"
+                        | "second_effect"
                         | "opposite_call"
                         | "peer_producer"
                         | "peer_input"
                         | "conversion"
                         | "shared_setup"
+                        | "shared_result"
                         | "receiver_replace"
                         | "payload_append"
                         | "state_install"
                         | "shared_policy"
                         | "selector_call"
+                        | "ordered_input"
+                        | "composed_call"
                 )
             }) && original
                 .evidence
