@@ -12,7 +12,11 @@ use std::{
 };
 
 const MAX_INDEX: usize = 128 << 20;
+#[cfg(not(test))]
 const MARKER: &str = "weave-project 1";
+// Simulated owner decisions never apply to a production notebook or vice versa.
+#[cfg(test)]
+const MARKER: &str = "weave-disposable-test-project 1";
 const INDEX: &str = "graph.v1";
 
 pub struct Project {

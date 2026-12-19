@@ -1,15 +1,11 @@
 //! Commitments, operation evidence, check sources and assumptions have independent lifetimes.
+mod support;
 use serde_json::{Value, json};
-use std::{
-    fs,
-    io::Write,
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{fs, io::Write, path::Path, process::Stdio};
 use tempfile::tempdir;
 
 fn cli(root: &Path, args: &[&str]) -> Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let out = support::authorized()
         .current_dir(root)
         .args(args)
         .arg("--json")
@@ -139,7 +135,7 @@ fn delivery_can_point_back_to_a_report_without_exporting_the_interpretation() {
     let cmd = config["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
         .as_str()
         .unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let mut child = support::authorized()
         .current_dir(root)
         .args(["hook", "--project", cmd.split_whitespace().last().unwrap()])
         .stdin(Stdio::piped())

@@ -1,9 +1,10 @@
 //! The short path is usable with the installed instructions alone.
+mod support;
 use serde_json::Value;
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
 use tempfile::tempdir;
 fn run(p: &Path, args: &[&str]) -> String {
-    let o = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let o = support::authorized()
         .current_dir(p)
         .env("PATH", "")
         .args(args)

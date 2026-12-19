@@ -2,13 +2,14 @@
 //! together with its input. A full keyword binding is useful here even
 //! when capped argument *values* cannot support a comparison or reuse.
 use super::{Edge, Graph, Site, Task, experiment, remaining, routes, through, trail};
+use crate::facts::Pack;
 use crate::{
     facts::{Call, Function, KeywordArgs},
     model::Observation,
 };
 
 fn accepts(f: &Function, call: &Call) -> bool {
-    let Some((limit, required)) = f.keyword_only else {
+    let Some(slots) = f.keyword_only.as_deref() else {
         return f
             .signature
             .as_ref()
@@ -25,28 +26,28 @@ fn accepts(f: &Function, call: &Call) -> bool {
         None => (call.args.len(), &[][..]),
         _ => return false,
     };
-    if positional > limit
-        || limit > parameters.len()
+    if positional > slots.positional
+        || slots.positional > parameters.len()
         || parameters.len() >= 32
-        || parameters
-            .iter()
-            .enumerate()
-            .any(|(i, name)| parameters[..i].contains(name))
+        || slots.by_name.len() != parameters.len()
     {
         return false;
     }
     let mut filled = (1u32 << positional) - 1;
     for name in names {
-        let Some(slot) = parameters.iter().position(|p| p == name) else {
+        let Ok(index) = slots
+            .by_name
+            .binary_search_by_key(&Some(name), |&slot| parameters.get(usize::from(slot)))
+        else {
             return false;
         };
-        let bit = 1u32 << slot;
+        let bit = 1u32 << slots.by_name[index];
         if filled & bit != 0 {
             return false;
         }
         filled |= bit;
     }
-    filled & required == required
+    filled & slots.required == slots.required
 }
 
 /// A narrow extension for undecorated, module-level Python functions only.
@@ -57,7 +58,7 @@ fn keyword_target(g: &Graph<'_>, e: Edge) -> Option<Site> {
     let sy = &from.entry.syntax;
     let f = g.function(owner);
     let c = g.call(e);
-    if g.family(owner) != 1
+    if g.pack(owner) != Pack::Python
         || f.owner.is_some()
         || !routes::declared(g, owner)
         || f.signature.is_none() && f.keyword_only.is_none()

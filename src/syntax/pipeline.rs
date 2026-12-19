@@ -1,35 +1,13 @@
 //! File-local C++ calls and collection transformations. A recovered
 //! function contributes its name to ambiguity checks but no usable edges.
 use super::{
-    MAX_NODES, Node,
+    Node,
     growth::{code, iteration, method, only, pair, path},
     start_line,
     work::{callee, field, iterator_pair, ordered},
 };
 use crate::facts::{Function, Order, Pipeline, Projection};
 use std::collections::{BTreeMap, BTreeSet};
-
-pub(super) fn isolated(root: Node) -> bool {
-    let mut c = root.walk();
-    for _ in 0..MAX_NODES {
-        let n = c.node();
-        if n.is_error() || n.is_missing() {
-            return false;
-        }
-        if n.has_error() && n.kind() != "function_definition" && c.goto_first_child() {
-            continue;
-        }
-        loop {
-            if c.goto_next_sibling() {
-                break;
-            }
-            if !c.goto_parent() {
-                return true;
-            }
-        }
-    }
-    false
-}
 
 #[derive(Default)]
 pub(super) struct Plan {
@@ -59,7 +37,11 @@ fn param_list(node: Node) -> Option<Node> {
         if let Some(params) = field(d, "parameters") {
             return Some(params);
         }
-        d = field(d, "declarator")?;
+        d = field(d, "declarator").or_else(|| {
+            (d.kind() == "reference_declarator")
+                .then(|| d.named_child(0))
+                .flatten()
+        })?;
     }
     None
 }
@@ -277,7 +259,7 @@ fn primary_key(f: Node, args: Node, src: &str) -> Option<String> {
 }
 
 pub(super) fn collect(node: Node, src: &str) -> Option<Plan> {
-    if node.has_error() {
+    if !super::native::clear(node, src, false) {
         return None;
     }
     let mut plan = Plan::default();

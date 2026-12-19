@@ -11,6 +11,9 @@ use anyhow::Result;
 use serde::Serialize;
 
 pub const GUIDE: &str = include_str!("../skills/weave-init/SKILL.md");
+pub const PROMPT_REVISION: &str = "49-r1";
+pub const UPDATE: &str = include_str!("../docs/migrations/49-r1/update.md");
+pub const MIGRATE: &str = include_str!("../docs/migrations/49-r1/migrate.md");
 
 #[derive(Serialize)]
 pub struct Review {
@@ -65,6 +68,40 @@ pub(crate) fn candidates(graph: &Graph<'_>) -> Vec<Target> {
             conditions: 0,
         };
         let mut highest = (0, 0);
+        if let Some(unit) = d.entry.syntax.cpp.as_deref()
+            && let Some(f) = unit
+                .functions
+                .iter()
+                .filter(|f| !f.incomplete || f.variants)
+                .max_by_key(|f| {
+                    (
+                        f.checks.len().min(16),
+                        f.calls.len().min(24),
+                        std::cmp::Reverse(f.decl.start),
+                    )
+                })
+        {
+            let k = &f.decl;
+            let unique = unit
+                .functions
+                .iter()
+                .filter(|other| other.decl.name == k.name)
+                .take(2)
+                .count()
+                == 1;
+            candidate.anchor = if unique {
+                format!("{}#{}", d.path, k.name)
+            } else {
+                format!("{}:{}-{}", d.path, k.start, k.end)
+            };
+            candidate.symbol = Some(compact(&k.name, 72));
+            candidate.basis = if unit.test { "cpp_test" } else { "local_cpp" };
+            candidate.test_like = unit.test;
+            candidate.line = k.start;
+            candidate.calls = f.calls.len();
+            candidate.conditions = f.calls.iter().filter(|v| v.guarded || v.build).count();
+            highest = (0, 1 + candidate.calls.min(10) + f.checks.len().min(8));
+        }
         let fs = if d.text_only {
             d.focused_functions()
         } else {

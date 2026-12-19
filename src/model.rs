@@ -174,6 +174,11 @@ impl TimeBound {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Coverage {
+    /// File admission by pack, independent of recovery or route completeness.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub packs: std::collections::BTreeMap<crate::facts::Pack, usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpp: Option<CppCoverage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<ScopeCoverage>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -188,6 +193,9 @@ pub struct Coverage {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScopeCoverage {
+    /// File admission by pack, independent of recovery or route completeness.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub packs: std::collections::BTreeMap<crate::facts::Pack, usize>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stops: Vec<RouteStop>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -199,6 +207,18 @@ pub struct ScopeCoverage {
     pub incomplete: usize,
     pub usable_functions: usize,
     pub skipped_functions: usize,
+    #[serde(default)]
+    pub conditional_functions: usize,
+    #[serde(default)]
+    pub declaration_files: usize,
+    #[serde(default)]
+    pub test_source_files: usize,
+    #[serde(default)]
+    pub test_call_sites: usize,
+    #[serde(default)]
+    pub assertion_sites: usize,
+    #[serde(default)]
+    pub test_definitions: usize,
     pub entry: Option<String>,
     pub gaps: Vec<Gap>,
     pub omitted: usize,
@@ -548,6 +568,9 @@ pub struct Obligation {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Follow {
+    /// Named import and re-export sites that establish the target.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub via: Vec<Evidence>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub also_from: Option<Evidence>,
     pub relation: String,
@@ -661,6 +684,11 @@ pub struct AreaLabel {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AreaLink {
+    /// Named import and re-export sites that establish the target.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub via: Vec<Evidence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpp: Option<Box<CppProof>>,
     pub from_area: String,
     pub to_area: String,
     pub from: String,
@@ -792,6 +820,12 @@ pub struct Reported {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Report {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpp_data: Option<Box<CppData>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpp_build: Option<Box<ReportedBuild>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpp: Option<Box<CppNavigation>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reported: Option<Reported>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<ProjectContext>,
@@ -819,6 +853,9 @@ impl Report {
             "found"
         };
         Self {
+            cpp: None,
+            cpp_data: None,
+            cpp_build: None,
             reported: None,
             context: None,
             next_observation: None,
@@ -844,4 +881,129 @@ pub fn compact(s: &str, max: usize) -> String {
         out.push('…');
     }
     out
+}
+
+#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CppCoverage {
+    #[serde(default)]
+    pub data_limited_files: usize,
+    #[serde(default)]
+    pub file_kinds: std::collections::BTreeMap<String, usize>,
+    pub files: usize,
+    pub syntax_files: usize,
+    pub text_files: usize,
+    pub test_files: usize,
+    pub definitions: usize,
+    pub test_definitions: usize,
+    pub declarations: usize,
+    pub call_sites: usize,
+    pub assertion_sites: usize,
+    pub test_call_sites: usize,
+    pub deferred_calls: usize,
+    pub guarded_calls: usize,
+    pub unavailable: usize,
+    pub variant_functions: usize,
+    pub unsupported_declarators: usize,
+    pub partial_files: usize,
+    pub guarded_definitions: usize,
+    pub build_dependent_calls: usize,
+}
+#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CppNavigation {
+    pub selected: String,
+    pub unresolved_sites: Vec<CppUnresolved>,
+    pub overloads: Vec<String>,
+    pub callers: Vec<CppRoute>,
+    pub callees: Vec<CppRoute>,
+    pub unresolved: std::collections::BTreeMap<String, usize>,
+    pub omitted: usize,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CppRoute {
+    pub from: String,
+    pub line: u32,
+    pub to: String,
+    #[serde(flatten)]
+    pub proof: CppProof,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CppProof {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build_guard: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guard_line: Option<u32>,
+    pub caller: String,
+    pub callee: String,
+    pub column: u32,
+    pub expression_line: u32,
+    pub expression_column: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub receiver_declaration: Option<String>,
+    pub basis: String,
+    pub test: bool,
+    pub deferred: bool,
+    pub guarded: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub receiver_line: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub declaration: Option<String>,
+    pub checks: Vec<CppWitness>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CppWitness {
+    pub kind: String,
+    pub line: u32,
+    pub column: u32,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CppUnresolved {
+    pub name: String,
+    pub line: u32,
+    pub column: u32,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CppData {
+    pub category: String,
+    pub basis: String,
+    pub limited: bool,
+    pub sites: Vec<CppDataSite>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CppDataSite {
+    pub path: String,
+    pub line: u32,
+    pub end: u32,
+    pub kind: String,
+    pub name: String,
+    pub test: bool,
+    pub conditional: bool,
+    pub guard: Option<u32>,
+    pub condition: Option<String>,
+    pub preview: String,
+}
+/// The input schema has no way to assert verification. Only the client
+/// constructs this envelope, and no compiler is invoked by a scan.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReportedBuild {
+    pub verified: bool,
+    pub claim: CppBuild,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CppBuild {
+    pub version: u8,
+    pub compiler: String,
+    pub config: String,
+    pub snapshot: String,
+    pub source: String,
+    pub line: u32,
+    pub column: u32,
+    pub target: String,
+    pub start: u32,
+    pub end: u32,
 }

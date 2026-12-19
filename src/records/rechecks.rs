@@ -369,11 +369,13 @@ pub(crate) fn record(
         "provide up to eight additional references"
     );
     let _guard = project.writer()?;
+    super::permission::require(project)?;
     let records = storage::originals(project)?;
     let note = records
         .iter()
         .find(|r| r.id == request.record_id)
         .context("provide one exact record ID from weave memories, not a finding or group ID")?;
+    super::permission::retain(project, note)?;
     let mut entries = load(project, &records)?;
     let previous = entries.iter().rev().find(|r| r.belongs_to(note));
     ensure!(
@@ -426,6 +428,7 @@ pub(crate) fn record(
         })?;
         a.digest = digest;
     }
+    super::permission::screen(&serde_json::to_value(&inputs)?)?;
     let mut entry = Receipt {
         attempt: previous.map_or(0, |r| r.attempt),
         record_id: note.id.clone(),

@@ -4,6 +4,7 @@ pub(crate) mod areas;
 pub mod context;
 pub mod impact;
 pub mod links;
+pub(crate) mod permission;
 pub mod rechecks;
 pub mod storage;
 use crate::{
@@ -417,6 +418,16 @@ impl Record {
         let resolved = self.resolve(snapshot);
         (resolved.standing(), resolved.visible())
     }
+}
+
+/// Resolve supersession first. A quiet new report must still hide an older
+/// changed one, including on the fallback path through recall.
+pub(crate) fn retain_open(notes: &mut Vec<Record>, snapshot: &Snapshot) {
+    let open = context::active(notes)
+        .filter(|note| matches!(note.resolve(snapshot).standing(), "changed" | "unresolved"))
+        .map(|note| note.id.clone())
+        .collect::<std::collections::BTreeSet<_>>();
+    notes.retain(|note| open.contains(&note.id));
 }
 
 pub fn recall(

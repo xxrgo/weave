@@ -1,10 +1,11 @@
 //! Exercise an ordinary question across parser, text and ignore boundaries in one checkout.
+mod support;
 use serde_json::Value;
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
 use tempfile::tempdir;
 
 fn run(root: &Path, args: &[&str]) -> Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let out = support::authorized()
         .current_dir(root)
         .args(args)
         .arg("--json")

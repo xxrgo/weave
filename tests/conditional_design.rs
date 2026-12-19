@@ -1,16 +1,12 @@
 //! A compelling local fix need not be the only experiment. Check the
 //! actual uses rather than relying on a particular prompt or metric.
+mod support;
 use serde_json::{Value, json};
-use std::{
-    fs,
-    io::Write,
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{fs, io::Write, path::Path, process::Stdio};
 use tempfile::tempdir;
 
 fn run(p: &Path, args: &[&str], input: &str) -> Value {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let mut child = support::authorized()
         .current_dir(p)
         .env("PATH", "")
         .args(args)

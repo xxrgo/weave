@@ -15,7 +15,10 @@ fn ident(n: Node, src: &str) -> Option<String> {
     Some(path(n, src)?.to_owned())
 }
 pub(super) fn callee<'t>(n: Node<'t>) -> Option<Node<'t>> {
-    if !matches!(n.kind(), "call" | "call_expression") {
+    if !matches!(
+        n.kind(),
+        "call" | "call_expression" | "invocation_expression"
+    ) {
         return None;
     }
     let f = field(n, "function")?;
@@ -35,6 +38,7 @@ fn demand<'t>(n: Node<'t>, src: &str) -> Option<(Node<'t>, Demand)> {
             field(n, "index").or_else(|| only(field(n, "indices")?))?,
         )),
         "index_expression" => Some((n.named_child(0)?, n.named_child(1)?)),
+        "element_access_expression" => super::csharp::index(n),
         _ => None,
     };
     if let Some((obj, key)) = indexed {
@@ -59,6 +63,11 @@ fn demand<'t>(n: Node<'t>, src: &str) -> Option<(Node<'t>, Demand)> {
     if n.kind() == "member_expression" && code(field(n, "property")?, src) == "length" {
         return Some((field(n, "object")?, Demand::Count));
     }
+    if n.kind() == "member_access_expression"
+        && matches!(code(field(n, "name")?, src), "Length" | "Count")
+    {
+        return Some((field(n, "expression")?, Demand::Count));
+    }
     let f = callee(n)?;
     let args = field(n, "arguments")?;
     match code(f, src) {
@@ -68,6 +77,16 @@ fn demand<'t>(n: Node<'t>, src: &str) -> Option<(Node<'t>, Demand)> {
         _ => {}
     }
     let (mut obj, m) = member(f)?;
+    if n.kind() == "invocation_expression" && args.named_child_count() == 0 {
+        let need = match code(m, src) {
+            "First" | "FirstOrDefault" => Demand::First,
+            "Last" | "LastOrDefault" => Demand::Last,
+            "Count" => Demand::Count,
+            "Any" => Demand::Exists,
+            _ => return None,
+        };
+        return Some((obj, need));
+    }
     let need = match (code(m, src), args.named_child_count()) {
         ("first" | "front" | "next", 0) => Demand::First,
         ("last" | "back", 0) => Demand::Last,
@@ -150,6 +169,17 @@ fn stage(n: Node, src: &str) -> Option<Stage> {
         return Some(Stage::Materialize);
     }
     let f = callee(n)?;
+    if n.kind() == "invocation_expression" {
+        return match member(f) {
+            Some((_, method))
+                if matches!(code(method, src), "ToList" | "ToArray")
+                    && field(n, "arguments")?.named_child_count() == 0 =>
+            {
+                Some(Stage::Materialize)
+            }
+            _ => ident(f, src).map(Stage::Call),
+        };
+    }
     let full = code(f, src);
     if n.kind() == "call" && full == "sorted" {
         return Some(Stage::Order);
@@ -177,6 +207,18 @@ fn stage(n: Node, src: &str) -> Option<Stage> {
 fn assign(n: Node) -> Option<(Node, Node)> {
     let n = peel(n)?;
     match n.kind() {
+        "local_declaration_statement" => {
+            let declaration = only(n)?;
+            if declaration.kind() != "variable_declaration" || declaration.named_child_count() != 2
+            {
+                return None;
+            }
+            let var = declaration.named_child(1)?;
+            if var.kind() != "variable_declarator" || var.named_child_count() != 2 {
+                return None;
+            }
+            Some((field(var, "name")?, var.named_child(1)?))
+        }
         "assignment" => Some((field(n, "left")?, field(n, "right")?)),
         "lexical_declaration" | "variable_declaration" | "declaration" => {
             assign(only(n).or_else(|| field(n, "declarator"))?)
@@ -197,6 +239,9 @@ pub(super) fn iterator_pair<'a>(args: Node, src: &'a str) -> Option<&'a str> {
 }
 pub(super) fn ordered<'a>(n: Node, src: &'a str) -> Option<&'a str> {
     let n = peel(n)?;
+    if n.kind() == "invocation_expression" {
+        return super::csharp::ordered(n, src);
+    }
     let f = callee(n)?;
     let args = field(n, "arguments")?;
     match code(f, src) {
@@ -268,6 +313,8 @@ pub(super) fn output(node: Node, src: &str) -> Option<Work> {
             last = child
         }
         (prev, last)
+    } else if body.kind() == "arrow_expression_clause" {
+        (None, only(body)?)
     } else if node.kind() == "arrow_function" {
         (None, body)
     } else {
@@ -716,7 +763,8 @@ pub(super) fn loop_body(n: Node, src: &str) -> Option<Work> {
         }
         let mut descend = true;
         let candidate = match node.kind() {
-            "for_expression" | "for_statement" | "for_in_statement" | "for_range_loop" => {
+            "for_expression" | "for_statement" | "for_in_statement" | "for_range_loop"
+            | "foreach_statement" => {
                 descend = false;
                 nested(node, src, item, input)
             }
@@ -724,6 +772,8 @@ pub(super) fn loop_body(n: Node, src: &str) -> Option<Work> {
             | "closure_expression"
             | "lambda"
             | "lambda_expression"
+            | "anonymous_method_expression"
+            | "local_function_statement"
             | "function_expression"
             | "function_definition"
             | "function_declaration"
@@ -742,7 +792,9 @@ pub(super) fn loop_body(n: Node, src: &str) -> Option<Work> {
                 descend = false;
                 generator(node, src, item, input)
             }
-            "call" | "call_expression" => inspect_call(node, src, item, input),
+            "call" | "call_expression" | "invocation_expression" => {
+                inspect_call(node, src, item, input)
+            }
             _ => None,
         };
         if let Some((mut action, subject)) = candidate

@@ -58,11 +58,44 @@ python -B tools/check_discovery.py $weave
 
 In a temporary checkout, Weave finds a renderer that reads a style for every row. Can it read the style only when the first row needs it? For 4,096 rows with a fixed style, the check confirms that 4,096 calls become one and every label stays identical. It rejects the shortcut for a changing style. The count describes this example and gives no wall-time or productivity estimate.
 
+On a fresh checkout the script verifies that an unauthorized write is denied. The [source checks](docs/verification.md) exercise retained examples with an isolated simulated owner.
+
 The same command checks a customer order. An invoice already sends sorted, distinct product codes to the counter. Removing the step that restores order still gets every bill right, but the counter can hand out two items when the customer ordered three. The check exercises both entries on 1,365 orders. See [when two operations run in sequence](docs/decisions.md#when-two-operations-run-in-sequence).
 
 ## Ask an existing agent to set it up
 
-> Set up Weave here. Use the embedded initialization guide, trace real code and checks, retain worthwhile source-bound findings if permitted, and verify an ordinary request in a fresh process. Tell me what is indexed, what you investigated and how evidence will reach the next task.
+> Set up Weave for this project.
+
+With permission for local instructions and indexing, use `weave setup --instructions`. This keeps project scans, history and skills together. Add `--local-cli` with approval if the command would otherwise be unavailable later. For guidance alone, `weave teach` installs the same project instructions and skills without preparing an index or configuring a hook. A trusted binary can still run a stateless scan. Use full setup later for the index. Memory requires a separate owner decision.
+
+### On the next ordinary request
+
+Ask in your own words. An explanation might turn on the one condition that changes the answer. A review might find a sequence that breaks two individually correct features. A working fix can reveal a much simpler design. A typo still needs just a correction.
+
+The [task skill](skills/weave-task/SKILL.md) asks the agent to open the skill that could change a decision. For an open-ended improvement, it also reserves a second look once there is a working result. The agent compares that result against a way around the remaining limit, even when a scan offers no lead.
+
+For example, a fix for a failed retry can make reopening reliable while every ordinary launch still feels slow. Keep the fix. Check how soon someone can use the app, including the first action where deferred work might cause a stall.
+
+| When this happens | Try this question | Skill |
+| --- | --- | --- |
+| Can I undo this import? | Should later edits survive? | [Reframe](skills/weave-reframe/SKILL.md) |
+| Every design copies the same data | Could a different representation make copying unnecessary? | [Invent](skills/weave-invent/SKILL.md) |
+| Each part works in isolation | What happens on a retry after a partial success? | [Systems](skills/weave-systems/SKILL.md) |
+| An experiment failed | What did it actually rule out? | [Unblock](skills/weave-unblock/SKILL.md) |
+| The fix works | With what we know now, would we build it this way? | [Further](skills/weave-further/SKILL.md) |
+
+### Bring just the skills
+
+Each directory under `skills/` has a standalone `SKILL.md`. Add whichever directories you want to a compatible host's project skill location, preserving local edits. The guides work without a parser, model service, AEL or the Weave executable. If the host only reads instructions, give it the relevant guide as text. With the executable, `weave guide systems` prints the same skill.
+
+A manual copy makes skills discoverable. For the automatic reminder, use the authorized installer or include the following note once in project instructions. Keep local policies intact.
+
+> Read weave-task for project questions and decisions. Open the skill that fits the choice. Reuse evidence or run a trusted weave scan (--anchor for known code). Continue if unavailable.
+> For open-ended improvements, plan a second look at the original goal. After a good result, read and apply weave-further. Test a way around the remaining limit before settling. Keep routine fixes simple. Use weave-init for setup.
+
+Check what reaches a fresh session in the working directory. If the project has no source yet, start from one interaction, constraint or example. Use scans when there is something to investigate.
+
+### Setup details
 
 The executable is sufficient to follow both workflows. Run these from the target checkout.
 
@@ -75,9 +108,9 @@ The executable is sufficient to follow both workflows. Run these from the target
 
 1. **Prepare the index.** Setup builds a private `.weave/` directory for this checkout. Repeating setup reuses matching facts. A normal query automatically reconciles changed, renamed, deleted and untracked inputs. No refresh command is required.
 2. **Investigate the project.** The [initialization workflow](skills/weave-init/SKILL.md) guides the existing agent through entry points, a failure path, assumptions, earlier attempts and objections. The agent may record that work with `finish-init --snapshot HASH --path source --path check`. This is a caller report, never a trust grant. No opportunity quota applies.
-3. **Check delivery separately.** The [ordinary task workflow](skills/weave-task/SKILL.md) starts from a source reference and asks the agent to challenge the plan and inspect the result. `setup --skills` installs both workflows in `.agents/skills` for Codex and `.claude/skills` for Claude Code. `status` reports installed skills and project instructions separately. Only a real task can confirm that the host used them.
+3. **Check delivery separately.** The [ordinary task workflow](skills/weave-task/SKILL.md) uses the question at hand and follows a relevant source reference when available. `setup --skills` installs all seven skills in `.agents/skills` for Codex and `.claude/skills` for Claude Code. `status` reports installed skills and project instructions separately. Only a real task can confirm that the host used them.
 
-Preview the short project instruction with `weave guide project`. To install the skills and route ordinary requests through them in one command, use `weave setup --instructions` where project instruction edits are authorized. It adds a marked block to project instructions and preserves the existing bytes. In a new directory it creates `AGENTS.md` and a `CLAUDE.md` that imports it. Review these project-local changes before sharing them. No global configuration or trust settings are changed.
+Preview the short project instruction with `weave guide project`. To install the skills and route ordinary requests through them in one command, use `weave setup --instructions` where project instruction edits are authorized. It adds a marked block or updates an exact known earlier block. It preserves surrounding text and refuses edited blocks. In a new directory it creates `AGENTS.md` and a `CLAUDE.md` that imports it. Review these project-local changes before sharing them. No global configuration or trust settings are changed.
 
 If the next session has no `weave` on its path, you can explicitly install a private copy of the trusted executable. From the intended project root in PowerShell, with permission for both changes, run
 
@@ -90,9 +123,23 @@ Use `./.weave/weave` on Unix. The copy is optional and uses one executable's wor
 
 An explicit `setup --codex` adds a project-only Codex `UserPromptSubmit` handler. It passes a bounded data summary, never a blocking decision. Review the executable path and project configuration first. The host separately requires hook trust. A configured command alone cannot prove live delivery. `weave unhook` removes the matching unedited entry. See [delivery and privacy](docs/architecture.md#delivery-and-privacy) and the [Codex hooks reference](https://developers.openai.com/codex/hooks/).
 
-When upgrading a prepared project, rerun `setup --skills` or `setup --instructions` where authorized. Weave recognizes exact previous bundled workflows and preserves local edits. Ordinary queries never edit the installed skills. This build uses extractor generation 44. Update all readers of the same checkout together. The next prepared query rebuilds the older derived index. Retained decisions live separately.
+### Upgrade a prepared project
+
+Copy the [update prompt](docs/migrations/49-r1/update.md) into your project's chat. For an older index, replacement CLI or shared installation, use the [migration prompt](docs/migrations/49-r1/migrate.md). Both work in any project. Print them from the trusted target executable with `weave guide update` and `weave guide migrate`. The [prompt history](docs/migrations/README.md) tracks revisions separately from installations.
+
+This build uses extractor generation **49**. Check the executable's hash and `weave guide project --json` before replacing a client. Back up local state and instructions. Update all clients of an index together, including any editor integration. An old client can refuse a newer graph. Use `scan --no-refresh` to inspect existing project evidence without publishing a graph, or `--stateless` to skip all project state.
+
+Use `setup --instructions` to rebuild the index and refresh recognized skills and managed instructions. Plain `setup` only prepares the index. Use `teach` for guidance alone. An edited managed guide stops installation. A different local executable needs a separate, verified replacement. Saved reports remain on disk and require [owner permission](docs/decisions.md#a-private-trial-for-one-checkout) to read or update.
+
+Compare both hosts' skill directories and active instructions before and after the upgrade. The `project_skills` field describes the bundled set. The `skill_review` field in `status --json` lists additional Weave-named entries separately. An unknown name or matching file at another path does not prove ownership. Preserve unrecognized entries and local changes. Retire a file only after confirming its original distribution path, unchanged bytes and removal from the new distribution.
 
 Explicit workflow installation checks for existing skill and instruction conflicts before preparing the index. If someone edits a file during setup or a later write fails, inspect the reported error and the current project state before retrying.
+
+## Follow a C++ call
+
+Use a source location from the current checkout. For example, `weave scan --stateless --anchor "src/queue.cpp#Queue::send"` selects one definition. If the name is overloaded, repeat with one of the suggested ranges. Add `--json` for individual caller and callee sites, including calls on the same line. An unresolved call keeps its reason. A call in a callback can be deferred. A nearby check may cover a different effect entirely.
+
+`weave map --stateless --path src/queue.cpp` shows project links. The map's test references are distinct from a passing test. On a prepared checkout, `weave scan --no-refresh` uses available local evidence without publishing a new graph. For a nested Git checkout, select that root separately. The index is never shared between repositories.
 
 ## Understand the whole project
 
@@ -177,9 +224,19 @@ Use the short answer during the first investigation. It includes the finding ID,
 
 Use repository-relative paths. Accepted references include `file#symbol`, `file:symbol`, `file#Owner::method`, `file:line`, `file:line-line`, `file#Lstart-Lend` and `file:line:column`. A column selects its line. A missing qualified name cannot redirect the investigation to another operation. Weave can follow a failing assertion or trace a candidate up to two calls past an entry point. Check the inferred bindings before relying on them.
 
-- Rust, Python, JavaScript including JSX, and TypeScript including TSX receive syntax analysis. Weave can follow a direct `self.method()` or `this.method()` on a known owner. A top-level JavaScript or TypeScript callback can be selected by range. Confirm dispatch and actual execution separately.
-- C++ retains text navigation and cached local observations. In addition to unqualified same-owner calls, a matching declaration in a directly shared local header can support a candidate free-function call across files. Check the actual build and linkage. Overloads, macros, complex declarations and parser recovery can leave only text evidence.
+## Language packs
+
+Run `weave languages` to see the extensions and limits of the five packs built into this executable. Use `weave languages --json` for a machine-readable list. They work offline without setup. A scan reports file counts by pack in `coverage.packs` for the checkout and `coverage.scope.packs` for the selection.
+
+- **Rust** and **Python** each have a pack for declarations, calls, tests and local modules. A direct `self.method()` can lead to a method on a known owner.
+- **JavaScript and TypeScript** share a pack, including JSX and TSX. A TSX caller can reach a TS helper. A named import can follow explicit re-exports and aliases, including a named function exported as the default. Use a range to select a top-level callback. Check the cited import chain against the project's loader.
+- **C#** supports type and method anchors such as `weave scan --stateless --anchor "Price.cs#Shop::Price::Quote"`. Weave can follow simple same-owner calls and explicit static calls in the same namespace. Check assembly references, conditional compilation and runtime dispatch separately.
+- **C++** has a separate syntax index for definitions, call expressions and supporting declarations, including code in tests. A targeted scan can follow a typed receiver, identify a visible header and cite nearby checks. [Inspect data and directives](docs/architecture.md#inspect-a-c-data-dependency) to trace constants, tables, wrappers and guarded macros. Optional compiler reports are experimental and unverified. Check the build, dispatch and actual execution independently.
 - Other eligible UTF-8 files, including unfamiliar extensions, participate through file paths, labels, exact occurrences and explicit records. A diagnostic in a test-like path establishes an occurrence only.
+See [how language packs supply evidence](docs/architecture.md#language-packs) for supported bindings and the checks needed when adding a language.
+
+## Continuing an investigation
+
 - A question with no direct solution can surface a loop, materialization, guard or timing boundary worth measuring. A missing baseline stays outside the findings. An empty answer never blocks the task.
 - Prepared projects can compare relevant local Git branch tips. Force this in a one-shot query with `--branches` or disable it with `--no-branches`. Weave neither fetches nor changes the checkout.
 
@@ -227,11 +284,13 @@ Removing the entire 80 ms step would leave 1,920 ms with other work fixed. That 
 
 A prepared checkout keeps a rebuildable source index in `.weave/graph.v1`. Explicitly retained investigation reports are separate in `.weave/records.v1.json`. A new scan joins the current locations to the most recent applicable evidence for each intent. A changed source, premise or test can require a recheck without changing independent guarantees. Select a linked goal in the offline Workbench to see its intent, architecture, behavior, reasoning and checks. Select the live investigation to trace back.
 
+**Memory is off by default.** Check `weave memory status`. An owner can approve grounded alternatives once for this checkout, allow broader reports separately or revoke access. Each deletion or explicit export needs a fresh decision. See [owner review and trust limits](docs/decisions.md#a-private-trial-for-one-checkout). Agent instructions cannot authorize the CLI.
+
 Setup alone cannot know why a decision was made. An authorized agent can retain it with `remember`. Ordinary queries never automatically record a prompt, turn a suggestion into a decision or certify a test. Stateless operation bypasses all project storage.
 
 ## Keep a finding and revisit it
 
-The optional commands below write explicit local records in the example checkout. These records are reports. Each requires an independent check.
+The optional write examples below require the owner to authorize the reports scope for the prepared example checkout. These records are reports. Each requires an independent check.
 
 ```powershell
 $sample = 'examples/parcels'

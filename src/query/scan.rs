@@ -3,7 +3,7 @@
 use super::{Edge, Finding, Graph, Site, Task, avoid, boundary, growth, reach, routes, through};
 use crate::{
     facts::{Action, Demand, Function, Stage, Work},
-    model::{Coverage, Evidence, compact},
+    model::{Coverage, Evidence, MAX_EVIDENCE, compact},
     snapshot::Document,
 };
 use std::collections::BTreeSet;
@@ -311,7 +311,7 @@ pub(super) fn local(
         .max_by_key(|h| score(h, None))
 }
 
-fn bind(g: &Graph<'_>, owner: Site, name: &str, line: u32) -> Option<(Edge, Site)> {
+fn bind(g: &Graph<'_>, owner: Site, name: &str, line: u32) -> Option<(Edge, Site, Vec<Evidence>)> {
     let mut calls = g
         .function(owner)
         .calls
@@ -320,12 +320,12 @@ fn bind(g: &Graph<'_>, owner: Site, name: &str, line: u32) -> Option<(Edge, Site
         .filter(|(_, c)| c.line == line && c.name == name);
     let (index, _) = calls.next()?;
     let edge = Edge { owner, index };
-    let target = routes::resolve(g, edge).ok()?;
+    let (target, via) = routes::trace(g, edge).ok()?;
     (calls.next().is_none()
         && target != owner
         && routes::eligible(g, owner)
         && !through::cyclic(g, target, &[edge]))
-    .then_some((edge, target))
+    .then_some((edge, target, via))
 }
 fn composed(g: &Graph<'_>, consumer: Site) -> Option<Finding> {
     let f = g.function(consumer);
@@ -337,7 +337,7 @@ fn composed(g: &Graph<'_>, consumer: Site) -> Option<Finding> {
         } => Some((name, *line, *at, *n)),
         _ => None,
     })?;
-    let (edge, source) = bind(g, consumer, name, line)?;
+    let (edge, source, via) = bind(g, consumer, name, line)?;
     let producer = g.function(source);
     let (stage, work_line) = producer.work.iter().find_map(|w| match w {
         Work::Output {
@@ -354,12 +354,18 @@ fn composed(g: &Graph<'_>, consumer: Site) -> Option<Finding> {
         g.cite(source, work_line, stage_role(stage)),
         g.cite(consumer, at, "demand"),
     ];
-    if let Some(other) = g.incoming(source).take(32).find(|&e| {
-        e != edge
-            && !g.test_only(e.owner)
-            && routes::eligible(g, e.owner)
-            && routes::resolve(g, e) == Ok(source)
-    }) {
+    proof.extend(via);
+    if proof.len() > MAX_EVIDENCE {
+        return None;
+    }
+    if proof.len() < MAX_EVIDENCE
+        && let Some(other) = g.incoming(source).take(32).find(|&e| {
+            e != edge
+                && !g.test_only(e.owner)
+                && routes::eligible(g, e.owner)
+                && routes::resolve(g, e) == Ok(source)
+        })
+    {
         proof.push(g.cite(other.owner, g.call(other).line, "other_consumer"))
     }
     Some(output(stage, need, &f.name, &producer.name, proof))
@@ -404,7 +410,13 @@ fn shared_input<'a>(
 
 // An item operation can mix per-item values with a stable-looking
 // parameter. Trace only the slots passed on to an assigned producer.
-fn repeated_input(g: &Graph<'_>, edge: Edge, helper: Site, outer: u32) -> Option<Finding> {
+fn repeated_input(
+    g: &Graph<'_>,
+    edge: Edge,
+    helper: Site,
+    outer: u32,
+    via: &[Evidence],
+) -> Option<Finding> {
     let caller = g.function(edge.owner);
     let inner = g.function(helper);
     if inner.calls.len() > 16 || g.call(edge).guards.iter().any(|at| *at >= outer) {
@@ -418,11 +430,11 @@ fn repeated_input(g: &Graph<'_>, edge: Edge, helper: Site, outer: u32) -> Option
         let [arg] = call.args.as_slice() else { return None };
         let input = shared_arg(caller, inner, g.call(edge), outer, arg)?;
         let next = Edge { owner: helper, index };
-        let dest = routes::resolve(g, next).ok()?;
+        let (dest,second) = routes::trace(g, next).ok()?;
         if dest == edge.owner || through::cyclic(g, dest, &[edge, next]) {
             return None;
         }
-        let evidence = vec![
+        let mut evidence = vec![
             g.cite(edge.owner, caller.start, "target"),
             g.cite(edge.owner, outer, "outer_loop"),
             g.cite(edge.owner, g.call(edge).line, "per_item_call"),
@@ -430,6 +442,9 @@ fn repeated_input(g: &Graph<'_>, edge: Edge, helper: Site, outer: u32) -> Option
             g.doc(helper).cite(call.line, &call.name, "batch_call"),
             g.cite(dest, g.function(dest).start, "candidate_definition"),
         ];
+        if evidence.len()+via.len()+second.len()>MAX_EVIDENCE { return None }
+        evidence.extend_from_slice(via);
+        evidence.extend(second);
         let summary = format!(
             "{} passes {input} to {} per item. The inner call to {} takes only the corresponding parameter {arg}.",
             caller.name, inner.name, call.name
@@ -456,13 +471,13 @@ fn amplification(g: &Graph<'_>, owner: Site) -> Option<Finding> {
         } = work else {
             return None;
         };
-        let (edge, dest) = bind(g, owner, subject, *line)?;
+        let (edge, dest, via) = bind(g, owner, subject, *line)?;
         if g.call(edge).loop_line != Some(*outer) {
             return None;
         }
         let inner = g.function(dest);
         let Some((visit, shared)) = shared_input(f, inner, g.call(edge), *outer) else {
-            return repeated_input(g, edge, dest, *outer);
+            return repeated_input(g, edge, dest, *outer, &via);
         };
         let mut evidence = vec![
             g.cite(owner, f.start, "target"),
@@ -471,7 +486,9 @@ fn amplification(g: &Graph<'_>, owner: Site) -> Option<Finding> {
             g.cite(dest, inner.start, "candidate_definition"),
             g.cite(dest, visit, "dependency_loop"),
         ];
-        if let Some(test) = g.assertion(owner) {
+        evidence.extend(via);
+        if evidence.len()>MAX_EVIDENCE { return None }
+        if evidence.len()<MAX_EVIDENCE && let Some(test) = g.assertion(owner) {
             evidence.push(test)
         }
         let summary = format!(
@@ -491,7 +508,7 @@ fn amplification(g: &Graph<'_>, owner: Site) -> Option<Finding> {
 
 pub(super) fn strong(g: &Graph<'_>, site: Site) -> Option<Finding> {
     let doc = g.doc(site);
-    if doc.entry.syntax.incomplete || g.test_only(site) || doc.path.ends_with(".pyi") {
+    if doc.entry.syntax.incomplete || g.test_only(site) || doc.declarations_only {
         return None;
     }
     let f = g.function(site);
@@ -505,7 +522,9 @@ pub(super) fn strong(g: &Graph<'_>, site: Site) -> Option<Finding> {
                 return None;
             }
             g.nearby_callers(site).take(32).find_map(|edge| {
-                if g.call(edge).loop_line.is_none() || routes::resolve(g, edge) != Ok(site) {
+                if g.call(edge).loop_line.is_none()
+                    || !routes::trace(g, edge).is_ok_and(|(s, _)| s == site)
+                {
                     return None;
                 }
                 let hit = amplification(g, edge.owner)?;
@@ -566,7 +585,7 @@ pub(super) fn route(g: &Graph<'_>, entry: Site) -> Option<Finding> {
     let mut best = None;
     let mut best_score = 0;
     for (idx, call) in outer.calls.iter().enumerate() {
-        let Some((first, via)) = bind(g, entry, &call.name, call.line) else {
+        let Some((first, via, first_proof)) = bind(g, entry, &call.name, call.line) else {
             continue;
         };
         if first.index != idx || !through::delegates(g, first) {
@@ -577,7 +596,7 @@ pub(super) fn route(g: &Graph<'_>, entry: Site) -> Option<Finding> {
             continue;
         }
         for inner in &mid.calls {
-            let Some((second, leaf)) = bind(g, via, &inner.name, inner.line) else {
+            let Some((second, leaf, second_proof)) = bind(g, via, &inner.name, inner.line) else {
                 continue;
             };
             if leaf == entry
@@ -596,17 +615,24 @@ pub(super) fn route(g: &Graph<'_>, entry: Site) -> Option<Finding> {
             if relevance <= best_score {
                 continue;
             }
-            best_score = relevance;
             let mut proof = vec![
                 g.cite(entry, outer.start, "target"),
                 g.cite(entry, call.line, "entry_call"),
                 g.cite(via, inner.line, "intermediate_call"),
                 g.cite(leaf, g.function(leaf).start, "candidate_definition"),
             ];
+            proof.extend_from_slice(&first_proof);
+            proof.extend(second_proof);
             if let Some(line) = guard {
                 proof.push(g.cite(via, line, "guard"))
             }
-            if let Some(t) = test {
+            if proof.len() > MAX_EVIDENCE {
+                continue;
+            }
+            best_score = relevance;
+            if proof.len() < MAX_EVIDENCE
+                && let Some(t) = test
+            {
                 proof.push(t)
             }
             best = Some(question(
@@ -765,7 +791,8 @@ pub(super) fn callbacks(g: &Graph<'_>, file: usize, task: &Task) -> Option<Findi
             {
                 continue;
             }
-            let Ok(dest) = routes::target(g, file, None, call) else {
+            let mut via = Vec::new();
+            let Ok(dest) = routes::target_with(g, file, None, call, Some(&mut via)) else {
                 continue;
             };
             let mut candidate = at_destination(g, dest, 1, task);
@@ -777,12 +804,15 @@ pub(super) fn callbacks(g: &Graph<'_>, file: usize, task: &Task) -> Option<Findi
                     }
                     remaining -= 1;
                     let hop = Edge { owner: dest, index };
-                    if let Ok(site) = routes::resolve(g, hop)
+                    if let Ok((site, _)) = routes::trace(g, hop)
                         && !through::cyclic(g, site, &[hop])
                         && let Some(mut deeper) = at_destination(g, site, 0, task)
                     {
                         append_hop(g, hop, &mut deeper.evidence);
-                        if deeper.evidence.len() + 1 + usize::from(task.location().is_some())
+                        if deeper.evidence.len()
+                            + via.len()
+                            + 1
+                            + usize::from(task.location().is_some())
                             <= crate::model::MAX_EVIDENCE
                         {
                             deeper.summary = format!(
@@ -799,11 +829,12 @@ pub(super) fn callbacks(g: &Graph<'_>, file: usize, task: &Task) -> Option<Findi
             let Some(mut hit) = candidate else {
                 continue;
             };
-            if hit.evidence.len() + 1 + usize::from(task.location().is_some())
+            if hit.evidence.len() + via.len() + 1 + usize::from(task.location().is_some())
                 > crate::model::MAX_EVIDENCE
             {
                 continue;
             }
+            hit.evidence.extend(via);
             hit.evidence
                 .push(doc.cite(call.line, &call.name, "callback_call"));
             hit.summary = format!(
@@ -892,7 +923,13 @@ fn witnesses(g: &Graph<'_>, site: Site, hit: &mut Finding, budget: &mut usize) -
             left -= 1;
             *budget -= 1;
             let f = g.function(edge.owner);
-            if seen.contains(&edge.owner) || routes::resolve(g, edge) != Ok(dest) {
+            if seen.contains(&edge.owner) {
+                continue;
+            }
+            let Ok((target, via)) = routes::trace(g, edge) else {
+                continue;
+            };
+            if target != dest {
                 continue;
             }
             let mut evidence = Vec::new();
@@ -903,6 +940,7 @@ fn witnesses(g: &Graph<'_>, site: Site, hit: &mut Finding, budget: &mut usize) -
                     .test_inputs
                     .contains(&(edge.owner.function, edge.index));
             if test {
+                evidence.extend(via);
                 evidence.push(g.cite(edge.owner, g.call(edge).line, "assertion"));
             } else if path.len() < 3 && routes::eligible(g, edge.owner) {
                 append_hop(g, edge, &mut evidence);
@@ -982,7 +1020,7 @@ pub(super) fn survey(
             continue;
         }
         let syntax = &d.entry.syntax;
-        if syntax.incomplete || d.path.ends_with(".pyi") {
+        if syntax.incomplete || d.declarations_only {
             continue;
         }
         if !paths.is_empty()

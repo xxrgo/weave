@@ -1,10 +1,11 @@
 //! A bounded output can be preceded by unbounded construction. Look for
 //! local producers separately from the cost of ordering their output.
 use super::{Finding, Graph, Site, scan};
+use crate::facts::Pack;
 
 pub(super) fn find(g: &Graph<'_>, s: Site) -> Option<Finding> {
     let f = g.function(s);
-    if g.family(s) != 2
+    if g.pack(s) != Pack::JavaScript
         || f.owner.is_none()
         || f.calls.len() > 128
         || g.doc(s).entry.syntax.incomplete

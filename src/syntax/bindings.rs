@@ -6,7 +6,7 @@ use super::{
     start_line,
     work::field,
 };
-use crate::facts::{Call, Callback, Import, Signature};
+use crate::facts::{Call, Callback, Import, KeywordSlots, Signature};
 use std::collections::BTreeSet;
 
 // A directory match cannot establish which file an attributed module
@@ -167,7 +167,7 @@ pub(super) fn parameters(node: Node, src: &str) -> Option<Vec<String>> {
 
 /// Preserve the positional boundary and required slots without making
 /// existing positional analyses accept keyword-only arguments.
-pub(super) fn keyword_only(node: Node) -> Option<(usize, u32)> {
+pub(super) fn keyword_only(node: Node, names: &[String]) -> Option<Box<KeywordSlots>> {
     if node.parent()?.kind() != "module" || node.child(0)?.kind() == "async" {
         return None;
     }
@@ -189,10 +189,31 @@ pub(super) fn keyword_only(node: Node) -> Option<(usize, u32)> {
         }
         count += 1;
     }
-    Some((positional?, required))
+    let positional = positional?;
+    if count != names.len() || count >= 32 {
+        return None;
+    }
+    // Store only small indices, once per declaration. Keep the required
+    // mask in the original parameter order, including positional names.
+    let mut by_name = (0..count as u8).collect::<Vec<_>>();
+    by_name.sort_unstable_by_key(|&i| &names[usize::from(i)]);
+    if by_name
+        .windows(2)
+        .any(|w| names[usize::from(w[0])] == names[usize::from(w[1])])
+    {
+        return None;
+    }
+    Some(Box::new(KeywordSlots {
+        positional,
+        required,
+        by_name: by_name.into_boxed_slice(),
+    }))
 }
 
 pub(super) fn signature(node: Node, lang: Lang, src: &str, member: bool) -> Option<Signature> {
+    if lang == Lang::CSharp {
+        return super::csharp::signature(node, src);
+    }
     let mut parent = node.parent()?;
     let mut parameters = parameters(node, src)?;
     let mut exported = false;
@@ -230,7 +251,7 @@ pub(super) fn signature(node: Node, lang: Lang, src: &str, member: bool) -> Opti
             parent = parent.parent()?.parent()?;
         }
         if parent.kind() == "export_statement" {
-            exported = !code(parent, src).starts_with("export default");
+            exported = !super::javascript::default_export(parent);
             parent = parent.parent()?;
         }
         match parent.kind() {

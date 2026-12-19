@@ -5,6 +5,7 @@ use super::{
     experiment::{bind_call, fits, label},
     routes,
 };
+use crate::facts::Pack;
 use crate::{
     facts::{GuardedCall, MemberCall, RELATION_BUDGET, Relation, ResultParts},
     model::{Evidence, Observation},
@@ -531,7 +532,7 @@ pub(super) fn adapter(
     line: u32,
     proof: &mut Vec<Evidence>,
 ) -> Option<Edge> {
-    if owner.file != target.file || g.family(owner) != 0 {
+    if owner.file != target.file || g.pack(owner) != Pack::Rust {
         return None;
     }
     for relation in g

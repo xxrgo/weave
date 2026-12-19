@@ -1,11 +1,7 @@
 //! Ordinary tasks across the public CLI. These tests never invoke a model.
+mod support;
 use serde_json::Value;
-use std::{
-    fs,
-    io::Write,
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{fs, io::Write, path::Path, process::Stdio};
 use tempfile::tempdir;
 
 const PROMPT: &str = "The gallery takes too long to open";
@@ -21,7 +17,7 @@ def visit_folder(key):\n    return assemble_index(key)\n\
 def show_library(key):\n    return visit_folder(key)\n";
 
 fn invoke(root: &Path, args: &[&str], input: &[u8]) -> Vec<u8> {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let mut child = support::authorized()
         .args(args)
         .current_dir(root)
         .stdin(Stdio::piped())

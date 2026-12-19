@@ -1,5 +1,6 @@
 //! Compare two production routes through one primitive. Keep the exception beside the lead.
 use super::{Edge, Finding, Graph, Site, Task, compact};
+use crate::facts::Pack;
 
 pub(super) fn common_name(s: &str) -> bool {
     s.len() < 3
@@ -147,7 +148,7 @@ fn compatible(g: &Graph<'_>, a: Edge, b: Edge, target: Site) -> bool {
         || target == b.owner
         || !g.plausible_call(a, target)
         || !g.plausible_call(b, target)
-        || g.family(a.owner) != g.family(b.owner)
+        || g.pack(a.owner) != g.pack(b.owner)
     {
         return false;
     }
@@ -170,7 +171,7 @@ fn borrow_only(g: &Graph<'_>, a: Edge, b: Edge) -> bool {
     }
     let left = g.call(a);
     let right = g.call(b);
-    g.family(a.owner) == 0
+    g.pack(a.owner) == Pack::Rust
         && left.args != right.args
         && left.args.len() == right.args.len()
         && left

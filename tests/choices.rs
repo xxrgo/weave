@@ -1,10 +1,11 @@
 //! Alternative implementations need a reason to compare and a reason
 //! they might not be interchangeable. Names are deliberately unrelated.
+mod support;
 use serde_json::Value;
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
 use tempfile::tempdir;
 fn run(p: &Path, args: &[&str]) -> Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let out = support::authorized()
         .current_dir(p)
         .args(args)
         .arg("--json")

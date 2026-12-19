@@ -3,6 +3,19 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Identity shared by extraction and resolution. Unknown files have no
+/// language pack and cannot participate in a syntactic join.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Pack {
+    Rust,
+    Python,
+    JavaScript,
+    Cpp,
+    CSharp,
+    Text,
+}
+
 /// Snapshot-local positions. Never serialize these across changes to
 /// file order or membership.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -78,6 +91,11 @@ pub struct Syntax {
     /// Local-only observations, excluded from cross-language bindings.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cpp_work: Vec<Function>,
+    /// Native navigation stays outside general-language resolution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpp: Option<Box<CppFile>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cpp_items: Vec<NamedItem>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cpp_partial: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -86,6 +104,10 @@ pub struct Syntax {
     /// One entry per binding. A shadowed, scoped or aliased import can
     /// invalidate a name match, but cannot establish an origin.
     pub imports: Vec<Import>,
+    /// Explicit named ES exports. The local name is the exported spelling.
+    /// These are not bindings in the forwarding module's lexical scope.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reexports: Vec<Import>,
     /// Explicit package surface. Never inferred from a matching basename.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modules: Vec<(String, bool)>,
@@ -468,12 +490,20 @@ pub struct Decision {
     pub else_exits: bool,
 }
 
+/// Python's bare keyword separator changes which slots positional arguments
+/// may occupy. The sorted indices refer to lexical_params in declaration order.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct KeywordSlots {
+    pub positional: usize,
+    pub required: u32,
+    pub by_name: Box<[u8]>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Function {
-    /// For a bare Python keyword separator, (positional limit, required
-    /// parameter bit mask). Other resolvers still require Signature.
+    /// Other resolvers still require Signature.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub keyword_only: Option<(usize, u32)>,
+    pub keyword_only: Option<Box<KeywordSlots>>,
     /// Index of each call taking the preceding call's result and first
     /// input. Syntax checks adjacency before retaining these indices.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -545,6 +575,8 @@ pub struct Function {
     pub work: Vec<Work>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pipeline: Option<Box<Pipeline>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpp_branches: Option<Box<CppBranches>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub passes: Vec<LoopPass>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -621,6 +653,86 @@ pub enum Contrast {
     Memo,
     Positions,
     Prepared,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CppFile {
+    pub marks: Vec<CppMark>,
+    /// Byte offset, byte length, one-based line, possible local binding.
+    pub tokens: Vec<(u32, u8, u32, bool, Option<u32>)>,
+    pub truncated: bool,
+    pub empty: bool,
+    pub test: bool,
+    pub partial: bool,
+    pub includes: Vec<String>,
+    pub imports: Vec<String>,
+    pub macros: BTreeSet<String>,
+    pub types: Vec<String>,
+    pub fields: Vec<(String, String, String, u32)>,
+    pub functions: Vec<CppDef>,
+    pub declarations: Vec<CppDecl>,
+    pub unavailable: usize,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CppDecl {
+    pub name: String,
+    pub signature: String,
+    pub region: Option<(u32, String)>,
+    pub start: u32,
+    pub end: u32,
+    pub min: u16,
+    pub max: u16,
+    pub local: bool,
+    pub guarded: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CppDef {
+    pub decl: CppDecl,
+    pub calls: Vec<CppCall>,
+    pub checks: Vec<CppCheck>,
+    pub incomplete: bool,
+    pub variants: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_views: Option<Box<CppBranches>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CppCall {
+    pub name: String,
+    pub line: u32,
+    pub column: u32,
+    pub arity: u16,
+    pub receiver: Option<String>,
+    pub bound_at: Option<u32>,
+    pub field: Option<String>,
+    pub expression_line: u32,
+    pub expression_column: u32,
+    pub deferred: bool,
+    pub guarded: bool,
+    pub build: bool,
+    pub check: Option<(u32, u32)>,
+    pub callback: Option<(String, u32)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CppCheck {
+    pub name: String,
+    pub receiver: String,
+    pub line: u32,
+    pub column: u32,
+}
+
+/// Coordinates from two syntactically complete views of one definition.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CppBranches {
+    pub second: Option<(u32, String)>,
+    pub flag: String,
+    pub line: u32,
+    pub defined: Option<(u32, String)>,
+    pub absent: Option<(u32, String)>,
+    pub shared: Option<(u32, String)>,
 }
 
 /// File-local control and collection edges. The callee index is meaningful
@@ -1020,4 +1132,49 @@ pub struct Rollback {
     pub guard: u32,
     pub second: u32,
     pub release: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CppMark {
+    pub name: String,
+    pub kind: String,
+    pub line: u32,
+    pub end: u32,
+    pub guard: Option<u32>,
+    pub offset: u32,
+}
+impl CppFile {
+    pub fn category(&self) -> &'static str {
+        if self.partial
+            || self.unavailable > 0
+            || self.functions.iter().any(|f| f.incomplete && !f.variants)
+        {
+            "incomplete"
+        } else if !self.functions.is_empty() {
+            "functions"
+        } else if self.empty {
+            "empty"
+        } else if self.marks.iter().any(|m| m.kind == "include")
+            && self
+                .marks
+                .iter()
+                .all(|m| matches!(m.kind.as_str(), "include" | "header_guard" | "condition"))
+            && self.types.is_empty()
+            && self.declarations.is_empty()
+        {
+            "wrapper"
+        } else if self
+            .marks
+            .iter()
+            .any(|m| matches!(m.kind.as_str(), "data" | "enum" | "define"))
+        {
+            "data"
+        } else if self.marks.iter().any(|m| m.kind == "pragma") {
+            "directives"
+        } else if !self.declarations.is_empty() || !self.types.is_empty() {
+            "declarations"
+        } else {
+            "unsupported"
+        }
+    }
 }

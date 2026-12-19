@@ -1,9 +1,10 @@
 //! Compare two independently bounded readers. No names or prompts select the experiment.
+mod support;
 use serde_json::Value;
 use std::{fs, path::Path, process::Command};
 use tempfile::tempdir;
 fn scan(p: &Path, a: &[&str]) -> Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let out = support::authorized()
         .current_dir(p)
         .args(a)
         .arg("--json")

@@ -2,6 +2,7 @@
 //! rule out a poor follow-up without proving dispatch or path feasibility.
 use super::{Edge, Graph, Site};
 use crate::facts::Decision;
+use crate::facts::Pack;
 
 fn decision<'a>(g: &Graph<'a>, site: Site, line: u32) -> Option<&'a Decision> {
     let mut found = g.function(site).decisions.iter().filter(|d| d.line == line);
@@ -24,11 +25,7 @@ pub(super) fn supplied(g: &Graph<'_>, edge: Edge, site: Site, line: u32) -> Opti
     {
         return None;
     }
-    let value = match (g.family(site), call.args.get(slot)?.as_str()) {
-        (1, "True") | (0 | 2, "true") => true,
-        (1, "False") | (0 | 2, "false") => false,
-        _ => return None,
-    };
+    let value = g.pack(site).boolean(call.args.get(slot)?)?;
     Some(value == positive)
 }
 
@@ -66,7 +63,7 @@ pub(super) fn next(g: &Graph<'_>, site: Site, line: u32, outcome: Option<bool>) 
             // A closing brace can share a line with an else-if, or
             // with a following statement. Compare the full AST spans.
             // If line coordinates cannot distinguish them, omit the lead.
-            if g.family(site) != 1 && (n == d.then_end || n == d.end) {
+            if g.pack(site) != Pack::Python && (n == d.then_end || n == d.end) {
                 let Some(other) = decision(g, site, n) else {
                     return false;
                 };

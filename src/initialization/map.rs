@@ -159,6 +159,10 @@ struct File {
     anchor: String,
     functions: usize,
     tests: usize,
+    calls: usize,
+    assertions: usize,
+    unavailable: usize,
+    conditional: usize,
 }
 #[derive(Serialize)]
 struct Next {
@@ -248,10 +252,26 @@ fn files(
         area.reviewed += usize::from(review == "current");
         area.changed += usize::from(review == "changed");
         let count = d.entry.syntax.functions.len();
+        let cpp = d.entry.syntax.cpp.as_deref();
+        let bodies = cpp.map_or(0, |unit| {
+            unit.functions
+                .iter()
+                .filter(|f| !f.incomplete || f.variants)
+                .count()
+        });
         let tests = (0..count)
             .filter(|&function| g.test_only(crate::graph::Site { file: i, function }))
             .count();
-        let basis = if d.entry.syntax.incomplete || d.entry.syntax.cpp_partial {
+        let tests = tests
+            + if cpp.is_some_and(|unit| unit.test) {
+                bodies
+            } else {
+                0
+            };
+        let basis = if cpp.is_some_and(|unit| unit.partial)
+            || d.entry.syntax.incomplete
+            || cpp.is_some_and(|u| u.functions.iter().any(|f| f.incomplete && !f.variants))
+        {
             "incomplete"
         } else if !d.text_only {
             if count > 0 && count == tests {
@@ -259,8 +279,14 @@ fn files(
             } else {
                 "syntax"
             }
-        } else if !d.focused_functions().is_empty() {
+        } else if cpp.is_some_and(|unit| unit.test) && bodies > 0 {
+            "cpp_test"
+        } else if bodies > 0 {
             "local_cpp"
+        } else if cpp.is_some_and(|unit| !unit.types.is_empty() || !unit.declarations.is_empty()) {
+            "cpp_declaration"
+        } else if let Some(kind @ ("data" | "wrapper" | "directives")) = cpp.map(|u| u.category()) {
+            kind
         } else if text::prose_or_data(&d.path) {
             "document"
         } else {
@@ -295,8 +321,30 @@ fn files(
             basis,
             review,
             anchor,
-            functions: count + d.focused_functions().len(),
+            functions: count + bodies,
             tests,
+            calls: cpp.map_or_else(
+                || d.entry.syntax.functions.iter().map(|f| f.calls.len()).sum(),
+                |u| u.functions.iter().map(|f| f.calls.len()).sum(),
+            ),
+            assertions: cpp.map_or_else(
+                || {
+                    d.entry
+                        .syntax
+                        .functions
+                        .iter()
+                        .map(|f| f.assertions.len())
+                        .sum()
+                },
+                |u| u.functions.iter().map(|f| f.checks.len()).sum(),
+            ),
+            unavailable: cpp.map_or(0, |u| {
+                u.functions
+                    .iter()
+                    .filter(|f| f.incomplete && !f.variants)
+                    .count()
+            }),
+            conditional: cpp.map_or(0, |u| u.functions.iter().filter(|f| f.variants).count()),
         });
     }
     areas
@@ -492,7 +540,13 @@ fn assemble(
     }
     if focused || options.gaps {
         topology.links.retain(|edge| {
-            areas.contains_key(&edge.from_area) || areas.contains_key(&edge.to_area)
+            areas.contains_key(&edge.from_area)
+                || areas.contains_key(&edge.to_area)
+                || edge.via.iter().any(|step| {
+                    s.files
+                        .binary_search_by_key(&step.path.as_str(), |d| d.path.as_str())
+                        .is_ok_and(|i| selected_files[i] && areas.contains_key(&layout.owners[i]))
+                })
         });
         let ids = areas
             .values()
@@ -669,6 +723,24 @@ impl Map {
                 .as_ref()
                 .map_or(String::new(), |id| format!(" · reported map {id}"))
         )?;
+        if let Some(c) = &self.coverage.cpp {
+            let native = self.links.iter().filter(|l| l.cpp.is_some()).count();
+            let tests = self
+                .links
+                .iter()
+                .filter(|l| l.cpp.is_some() && l.kind == "test")
+                .count();
+            writeln!(
+                out,
+                "C++ · {} definitions · {} call expressions · {native} source links in this map ({tests} from test sources)",
+                c.definitions, c.call_sites
+            )?;
+            writeln!(
+                out,
+                "  {} test files · {} test-source definitions · {} assertion sites · execution unverified",
+                c.test_files, c.test_definitions, c.assertion_sites
+            )?;
+        }
         if !self.coverage.reasons.is_empty() {
             writeln!(out, "Partial · {}", self.coverage.reasons.join(", "))?;
         }
@@ -865,6 +937,26 @@ impl Map {
                         ""
                     }
                 )?;
+                for step in &l.via {
+                    writeln!(
+                        out,
+                        "    {}  {}:{}  {}",
+                        step.role, step.path, step.line, step.symbol
+                    )?;
+                }
+                if let Some(c) = &l.cpp {
+                    writeln!(
+                        out,
+                        "    C++ column {} · {}{}{}{}",
+                        c.column,
+                        c.basis,
+                        if c.deferred { " · deferred" } else { "" },
+                        if c.guarded { " · guarded" } else { "" },
+                        c.build_guard
+                            .as_ref()
+                            .map_or(String::new(), |v| format!(" · {v}"))
+                    )?;
+                }
             }
             if self.links.len() > 20 {
                 writeln!(out, "  {} more links in --json", self.links.len() - 20)?;

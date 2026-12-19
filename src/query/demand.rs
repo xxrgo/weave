@@ -2,6 +2,7 @@
 //! concrete call triangle before suggesting that a caller take a prefix.
 use super::{Edge, Finding, Graph, Site, Task, routes, scan};
 use crate::facts::Function;
+use crate::facts::Pack;
 
 fn read<'a>(f: &'a Function, arg: &'a str, line: u32) -> Option<(usize, &'a str, Option<u32>)> {
     let name = arg.strip_prefix('&').unwrap_or(arg).trim();
@@ -175,7 +176,7 @@ fn matches(g: &Graph<'_>, focus: Site, task: &Task, hit: &Finding) -> bool {
     })
 }
 pub(super) fn find(g: &Graph<'_>, s: Site, task: &Task) -> Option<Finding> {
-    if g.family(s) != 0 || g.test_only(s) || g.doc(s).entry.syntax.incomplete {
+    if g.pack(s) != Pack::Rust || g.test_only(s) || g.doc(s).entry.syntax.incomplete {
         return None;
     }
     let f = g.function(s);

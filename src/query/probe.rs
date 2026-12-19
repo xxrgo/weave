@@ -1,33 +1,12 @@
 //! A question is useful only if the answer could rule out a concrete change.
 //! These rules identify source boundaries. They do not estimate runtime costs.
 use super::{Edge, Finding, Graph, Site, Task, compact};
+use crate::facts::Pack;
 use crate::model::{Observation, Report};
 
 fn materializes(g: &Graph<'_>, edge: Edge) -> bool {
     let c = g.call(edge);
-    match g.family(edge.owner) {
-        0 => matches!(
-            c.name.as_str(),
-            "collect" | "read_to_end" | "read_to_string" | "read_dir" | "to_vec"
-        ),
-        1 => matches!(
-            c.name.as_str(),
-            "list"
-                | "sorted"
-                | "tuple"
-                | "read_text"
-                | "read_bytes"
-                | "listdir"
-                | "readlines"
-                | "fetchall"
-        ),
-        _ => {
-            matches!(
-                c.name.as_str(),
-                "readFile" | "readFileSync" | "readdirSync" | "toArray"
-            ) || (c.name == "from" && c.receiver.as_deref() == Some("Array"))
-        }
-    }
+    g.pack(edge.owner).materializes(c)
 }
 
 fn eligible(g: &Graph<'_>, site: Site, task: &Task) -> bool {
@@ -88,7 +67,7 @@ pub(super) fn find(g: &Graph<'_>, site: Site, task: &Task) -> Option<Finding> {
         let name = compact(&call.name, 48);
         // A unique project definition need not be in scope. In particular,
         // an unrelated module can define a name used as a built-in here.
-        let target = if g.family(site) == 1 {
+        let target = if g.pack(site) == Pack::Python {
             super::experiment::bind_call(g, site, &call.name, call.line, None, true)
                 .filter(|(bound, _)| *bound == edge)
                 .map(|(_, target)| target)

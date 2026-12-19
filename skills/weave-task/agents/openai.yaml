@@ -1,4 +1,4 @@
 interface:
   display_name: "Investigate with Weave"
   short_description: "Use grounded project evidence before choosing a change"
-  default_prompt: "Use $weave-task to investigate the request before choosing the first edit."
+  default_prompt: "Use $weave-task to explore the design and reconsider a promising first fix."

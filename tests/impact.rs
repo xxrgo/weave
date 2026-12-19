@@ -1,14 +1,10 @@
+mod support;
 use serde_json::Value;
-use std::{
-    fs,
-    io::Write,
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{fs, io::Write, path::Path, process::Stdio};
 use tempfile::tempdir;
 
 fn run(root: &Path, args: &[&str], data: &str) -> Value {
-    let mut p = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let mut p = support::authorized()
         .args(args)
         .arg("--json")
         .current_dir(root)

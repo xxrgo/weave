@@ -1,10 +1,11 @@
 //! Durable findings and hypothetical changes must survive process boundaries correctly.
+mod support;
 use serde_json::Value;
 use std::{
     fs,
     io::Write,
     path::Path,
-    process::{Command, Output, Stdio},
+    process::{Output, Stdio},
 };
 use tempfile::tempdir;
 
@@ -23,7 +24,7 @@ const SAVE: &[&str] = &[
 const GOAL: &str = "recover open drafts after restart";
 
 fn execute(root: &Path, args: &[&str], data: &str) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let mut child = support::authorized()
         .current_dir(root)
         .args(args)
         .arg("--json")

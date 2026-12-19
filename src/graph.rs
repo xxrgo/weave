@@ -1,6 +1,6 @@
 //! Name edges are candidates. A unique syntactic declaration is still not a resolver.
 use crate::{
-    facts::{Call, Function},
+    facts::{Call, Function, Pack},
     model::Evidence,
     snapshot::{Document, Snapshot},
 };
@@ -17,163 +17,35 @@ pub struct Graph<'a> {
     pub(crate) field_sources: &'a BTreeMap<String, Vec<(usize, usize)>>,
 }
 
-/// Follow ordinary external Rust modules explicitly gated on tests. A helper need
-/// not be a test entry point. Keep same-named modules in other packages separate.
-fn rust_fixture_files(snapshot: &Snapshot) -> BTreeSet<usize> {
-    let mut files = BTreeSet::new();
-    for doc in &snapshot.files {
-        if !doc.path.ends_with(".rs") || !doc.text.contains("cfg") {
-            continue;
-        }
-        let base = doc.path.trim_end_matches(".rs");
-        let (parent, stem) = base.rsplit_once('/').unwrap_or(("", base));
-        let dir = if matches!(stem, "lib" | "main" | "mod") {
-            parent
-        } else {
-            base
-        };
-        let mut gated = false;
-        for line in doc.text.lines().map(str::trim) {
-            if line.is_empty() || line.starts_with("//") {
-                continue;
-            }
-            if line.starts_with("#[") {
-                gated |= line.split_whitespace().collect::<String>() == "#[cfg(test)]";
-                continue;
-            }
-            if !std::mem::take(&mut gated) {
-                continue;
-            }
-            let decl = line
-                .trim_start_matches("pub ")
-                .trim_start_matches("pub(crate) ");
-            let Some(name) = decl
-                .strip_prefix("mod ")
-                .and_then(|m| m.split_once(';'))
-                .map(|v| v.0.trim())
-            else {
-                continue;
-            };
-            if !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
-                continue;
-            }
-            let prefix = if dir.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{dir}/{name}")
-            };
-            for path in [format!("{prefix}.rs"), format!("{prefix}/mod.rs")] {
-                if let Ok(i) = snapshot
-                    .files
-                    .binary_search_by_key(&path.as_str(), |d| d.path.as_str())
-                {
-                    files.insert(i);
-                }
-            }
-        }
-    }
-    files
-}
-
-/// An explicit import must identify the relative module. The final segment alone
-/// cannot distinguish ./payments from ./unrelated/payments.
-pub(crate) fn local_module(from: &str, to: &str, module: &str, family: u8) -> bool {
-    let dest = to.rsplit_once('.').map_or(to, |(path, _)| path);
-    let parent = from.rsplit_once('/').map_or("", |(dir, _)| dir);
-    let package = if matches!(parent, "test" | "tests" | "__tests__") {
-        ""
-    } else {
-        parent
-            .strip_suffix("/tests")
-            .or_else(|| parent.strip_suffix("/test"))
-            .or_else(|| parent.strip_suffix("/__tests__"))
-            .unwrap_or(parent)
-    };
-    let relative = |path: &str| {
-        let mut parts: Vec<_> = parent.split('/').filter(|p| !p.is_empty()).collect();
-        for p in path.split('/') {
-            match p {
-                "." => (),
-                "" => return None,
-                ".." => {
-                    parts.pop()?;
-                }
-                name => parts.push(name),
-            }
-        }
-        Some(parts.join("/"))
-    };
-    let target = match family {
-        0 => {
-            let Some(path) = module.strip_prefix("crate::") else {
-                return false;
-            };
-            let path = path.replace("::", "/");
-            let path = format!("src/{path}");
-            let prefix = parent
-                .split_once("/src/")
-                .map(|(s, _)| s)
-                .unwrap_or(package);
-            if prefix == "src" || prefix.is_empty() {
-                path
-            } else {
-                format!("{prefix}/{path}")
-            }
-        }
-        1 => {
-            if module.starts_with("..") {
-                return false;
-            }
-            if let Some(name) = module.strip_prefix('.') {
-                let Some(path) = relative(&name.replace('.', "/")) else {
-                    return false;
-                };
-                path
-            } else {
-                let path = module.replace('.', "/");
-                if dest == path || dest == format!("src/{path}") {
-                    return true;
-                }
-                if package.is_empty() {
-                    return false;
-                }
-                let qualified = format!("{package}/{path}");
-                if dest == qualified {
-                    return true;
-                }
-                format!("{package}/src/{path}")
-            }
-        }
-        _ => {
-            if !module.starts_with("./") && !module.starts_with("../") {
-                return false;
-            }
-            let Some(path) = relative(module) else {
-                return false;
-            };
-            if to == path {
-                return true;
-            }
-            path
-        }
-    };
-    dest == target
-}
-
 impl<'a> Graph<'a> {
     pub fn new(snapshot: &'a Snapshot) -> Self {
         let index = snapshot.names.get_or_init(|| {
             let mut names = crate::facts::NameIndex {
-                test_files: rust_fixture_files(snapshot),
+                test_files: crate::query::packs::rust_fixture_files(snapshot),
                 ..Default::default()
             };
+            let forwarded = snapshot
+                .files
+                .iter()
+                .flat_map(|doc| &doc.entry.syntax.reexports)
+                .map(|e| &e.local)
+                .collect::<BTreeSet<_>>();
             for (file, doc) in snapshot.files.iter().enumerate() {
                 let renames = doc
                     .entry
                     .syntax
                     .imports
                     .iter()
-                    .filter_map(|i| Some((i.local.as_str(), i.remote.as_ref()?)))
+                    .filter_map(|i| {
+                        let remote = if doc.pack == Pack::JavaScript
+                            && forwarded.contains(i.remote.as_ref().unwrap_or(&i.local))
+                        {
+                            Graph::js_remote(snapshot, file, i)
+                        } else {
+                            i.remote.as_ref()
+                        };
+                        Some((i.local.as_str(), remote?))
+                    })
                     .collect::<BTreeMap<_, _>>();
                 for (i, source) in doc.entry.syntax.field_sources.iter().enumerate() {
                     let mut key = &source.operation;
@@ -265,13 +137,8 @@ impl<'a> Graph<'a> {
     pub fn cite(&self, site: Site, line: u32, role: &str) -> Evidence {
         self.doc(site).cite(line, &self.function(site).name, role)
     }
-    pub fn family(&self, site: Site) -> u8 {
-        let ext = self.doc(site).path.rsplit('.').next().unwrap_or_default();
-        match ext.to_ascii_lowercase().as_str() {
-            "rs" => 0,
-            "py" | "pyi" | "pyw" => 1,
-            _ => 2,
-        }
+    pub fn pack(&self, site: Site) -> Pack {
+        self.doc(site).pack
     }
 
     /// Helper functions in a test file also stay out of the production graph.
@@ -280,7 +147,7 @@ impl<'a> Graph<'a> {
         if self.test_files.contains(&site.file) || self.function(site).is_test {
             return true;
         }
-        if self.family(site) == 0 {
+        if self.pack(site) == Pack::Rust {
             let doc = self.doc(site);
             let start = self.function(site).start;
             for line in (start.saturating_sub(8)..start).rev() {
@@ -331,13 +198,15 @@ impl<'a> Graph<'a> {
 
     pub fn plausible_call(&self, edge: Edge, target: Site) -> bool {
         let call = self.call(edge);
+        if self.pack(edge.owner) != self.pack(target) {
+            return false;
+        }
+        if self.pack(target) == Pack::CSharp {
+            return self.csharp_target(edge.owner, call) == Ok(target);
+        }
         if let Some(owner) = &self.function(target).owner {
             let from = self.function(edge.owner);
-            let receiver = if self.family(target) == 2 {
-                "this"
-            } else {
-                "self"
-            };
+            let receiver = self.pack(target).receiver();
             return edge.owner.file == target.file
                 && from.owner.as_ref() == Some(owner)
                 && !call.qualified
@@ -364,7 +233,7 @@ impl<'a> Graph<'a> {
             stem
         };
         if let Some(prefix) = call.receiver.as_deref() {
-            if self.family(target) != 0 || !call.qualified {
+            if self.pack(target) != Pack::Rust || !call.qualified {
                 return false;
             }
             let qualifier = prefix.rsplit("::").next().unwrap_or_default();
@@ -382,14 +251,19 @@ impl<'a> Graph<'a> {
         let Some(binding) = imports.next() else {
             return true;
         };
+        if self.pack(target) == Pack::JavaScript {
+            return imports.next().is_none()
+                && self.js_target(edge.owner.file, binding, call, None) == Ok(target);
+        }
         imports.next().is_none()
             && binding
                 .remote
                 .as_ref()
                 .is_none_or(|remote| remote == &self.function(target).name)
-            && binding.origin.as_deref().is_some_and(|origin| {
-                local_module(&document.path, file, origin, self.family(target))
-            })
+            && binding
+                .origin
+                .as_deref()
+                .is_some_and(|origin| self.pack(target).local_module(&document.path, file, origin))
     }
 
     pub fn single_target(&self, source: Site, name: &str) -> Option<Site> {
@@ -398,7 +272,7 @@ impl<'a> Graph<'a> {
             .get(name)?
             .iter()
             .copied()
-            .filter(|&s| self.family(s) == self.family(source) && !self.test_only(s));
+            .filter(|&s| self.pack(s) == self.pack(source) && !self.test_only(s));
         let one = candidates.next()?;
         candidates.next().is_none().then_some(one)
     }
@@ -410,7 +284,7 @@ impl<'a> Graph<'a> {
             .into_iter()
             .flatten()
             .copied()
-            .filter(move |e| self.family(e.owner) == self.family(site) && e.owner != site)
+            .filter(move |e| self.pack(e.owner) == self.pack(site) && e.owner != site)
     }
 
     /// Prefer local callers. Include explicit renames and constructed
@@ -428,7 +302,7 @@ impl<'a> Graph<'a> {
             .chain(self.renamed.get(&f.name).into_iter().flatten())
             .chain(calls[..left].iter().chain(&calls[right..]))
             .copied()
-            .filter(move |e| e.owner != site && self.family(e.owner) == self.family(site))
+            .filter(move |e| e.owner != site && self.pack(e.owner) == self.pack(site))
     }
 
     /// Nearest assertion in a test containing a same-name call. Never certifies execution.

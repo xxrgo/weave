@@ -39,6 +39,9 @@ pub(super) fn originals(project: &Project) -> Result<Vec<Record>> {
 }
 
 pub fn read(project: &Project) -> Result<Vec<Record>> {
+    if !super::permission::enabled(project)? {
+        return Ok(Vec::new());
+    }
     let mut records = originals(project)?;
     super::rechecks::attach(project, &mut records);
     Ok(records)
@@ -46,9 +49,14 @@ pub fn read(project: &Project) -> Result<Vec<Record>> {
 
 pub fn change(project: &Project, add: Option<Record>, remove: Option<&str>) -> Result<()> {
     let _guard = project.writer()?;
+    super::permission::require(project)?;
     let mut records = originals(project)?;
     match (add, remove) {
         (Some(record), None) => {
+            super::permission::retain(project, &record)?;
+            // Apply the same source safety screen as the recheck path to
+            // every supplied report field, including optional declarations.
+            super::permission::screen(&serde_json::to_value(&record)?)?;
             ensure!(
                 records.iter().all(|r| r.same_identity(&record)),
                 "the premise ID already refers to a different source or selector"
@@ -67,6 +75,7 @@ pub fn change(project: &Project, add: Option<Record>, remove: Option<&str>) -> R
                 records.iter().filter(|r| r.id == id).count() == 1,
                 "provide one exact existing record ID"
             );
+            super::permission::once(project, super::permission::Action::Forget, id)?;
             super::rechecks::forget(project, id, &records)?;
             records.retain(|r| r.id != id);
         }

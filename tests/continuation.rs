@@ -1,9 +1,10 @@
+mod support;
 use serde_json::Value;
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
 use tempfile::tempdir;
 
 fn query(p: &Path, args: &[&str]) -> Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let out = support::authorized()
         .current_dir(p)
         .env("PATH", "")
         .args(["scan", "--json", "--stateless"])
@@ -118,7 +119,7 @@ fn limits_explain_an_action_without_reviving_the_wrong_symbol() {
 }
 
 fn prepared(p: &Path, args: &[&str]) -> Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let out = support::authorized()
         .current_dir(p)
         .env("PATH", "")
         .args(args)
@@ -292,7 +293,7 @@ fn show_a_shared_explicit_recheck_once_without_losing_either_obligation() {
     assert_eq!(lead["kind"], "shared");
     assert_eq!(lead["standing"], "recheck");
     assert_eq!(lead["shared"]["goal_count"], 2);
-    let text = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let text = support::authorized()
         .current_dir(p)
         .args(["scan", "--limit", "1"])
         .output()

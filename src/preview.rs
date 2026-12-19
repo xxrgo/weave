@@ -554,6 +554,43 @@ fn compose<'a>(
     })
 }
 
+/// Keep user priority and first occurrences. Most previews never need an index.
+fn append_paths<'a>(paths: &mut Vec<String>, mut incoming: impl Iterator<Item = &'a str>) {
+    while paths.len() < 16 {
+        let Some(path) = incoming.next() else { return };
+        if !paths.iter().any(|s| s == path) {
+            paths.push(path.into());
+        }
+    }
+    let mut rest = incoming.peekable();
+    if rest.peek().is_none() {
+        return;
+    }
+    let mut seen: std::collections::HashSet<_> = paths.iter().map(String::as_str).collect();
+    let extra = rest
+        .filter(|path| seen.insert(*path))
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    paths.extend(extra);
+}
+
+#[test]
+fn priority_preserves_first_occurrence_past_inline_search() {
+    let mut paths = vec!["first".to_owned()];
+    let mut incoming = (0..256)
+        .map(|i| format!("lib/{:03}.rs", i % 130))
+        .collect::<Vec<_>>();
+    incoming.insert(18, "first".into());
+    let mut expected = paths.clone();
+    for item in &incoming {
+        if !expected.contains(item) {
+            expected.push(item.clone())
+        }
+    }
+    append_paths(&mut paths, incoming.iter().map(String::as_str));
+    assert_eq!(paths, expected);
+}
+
 #[derive(Default)]
 struct Edits {
     paths: Vec<String>,
@@ -572,7 +609,7 @@ fn replacements(
     );
     let mut out = BTreeMap::<String, Edits>::new();
     let mut unique = std::collections::BTreeSet::new();
-    let mut remaining = 32 * workspace::MAX_FILE_BYTES;
+    let mut remaining: usize = 32 << 20;
     for (i, path) in paths.iter().enumerate() {
         let (project, key) = match path.split_once(':') {
             Some((id, key)) => {
@@ -1079,16 +1116,13 @@ pub fn compare(root: &Path, request: Request) -> Result<Comparison> {
         Task::new(&request.task, request.anchor.as_deref())
     };
     let mut priority = crate::investigation_paths(&task, sample.as_ref());
-    for path in main
-        .paths
-        .iter()
-        .map(String::as_str)
-        .chain(plan.iter().flat_map(|p| p.paths("main")))
-    {
-        if !priority.iter().any(|s| s == path) {
-            priority.push(path.to_owned());
-        }
-    }
+    append_paths(
+        &mut priority,
+        main.paths
+            .iter()
+            .map(String::as_str)
+            .chain(plan.iter().flat_map(|p| p.paths("main"))),
+    );
     let mut supplied = if let Some(file) = request.from.as_deref() {
         let mut input = crate::initialization::catalog::supplied(file)?;
         input.transient = true;
@@ -1129,7 +1163,12 @@ pub fn compare(root: &Path, request: Request) -> Result<Comparison> {
         .map_or(256.min(workspace::DEFAULT_FILES / count), |n| {
             (n as usize).min(150_000.max(4 * n as usize) / count)
         });
-    let other_bytes = max_bytes.min(4 * max_bytes.max(workspace::MAX_BYTES) / count);
+    // A wider primary checkout must not multiply the linked-project allowance.
+    let linked_budget = request
+        .selection
+        .max_mib
+        .map_or(256 << 20, |_| (4 * max_bytes).max(256 << 20));
+    let other_bytes = max_bytes.min(linked_budget / count);
     let design = if let Some(input) = plan {
         for (name, dir) in &roots {
             let edit = edits.remove(name).unwrap_or_default();
@@ -1139,11 +1178,7 @@ pub fn compare(root: &Path, request: Request) -> Result<Comparison> {
                 cited.peek().is_some(),
                 "cite at least one location per additional root"
             );
-            for path in cited {
-                if !refs.iter().any(|s| s == path) {
-                    refs.push(path.to_owned());
-                }
-            }
+            append_paths(&mut refs, cited);
             let (s, scan) = workspace::budgeted(dir, other_files, other_bytes, Cache::new(), &refs);
             let next = match compose(&s, scan, &edit.paths, edit.values)? {
                 Cow::Borrowed(_) => None,

@@ -1,6 +1,7 @@
 //! One optional comparison. A targeted state check can accompany a finding
 //! about calls. It is never a finding or a claim about execution.
 use super::{Edge, Graph, Site, Task, routes, through};
+use crate::facts::Pack;
 use crate::{
     facts::{OutputUse, RELATION_BUDGET, Relation, Stage, ValueFlow, Work},
     model::{Evidence, MAX_EVIDENCE, Observation, Report},
@@ -87,10 +88,14 @@ pub(super) fn bind_call(
                 .cite(binding.line, &binding.method, "method_binding"),
         );
         site
+    } else if let Some(proof) = proof {
+        let (target, via) = routes::trace(g, edge).ok()?;
+        proof.extend(via);
+        target
     } else {
         routes::resolve(g, edge).ok()?
     };
-    if g.family(owner) == 1 && owner.file != dest.file {
+    if g.pack(owner) == Pack::Python && owner.file != dest.file {
         let origin = syntax
             .imports
             .iter()
@@ -105,7 +110,7 @@ pub(super) fn bind_call(
     // A wildcard can mask an unqualified name. It does not by itself
     // bind a self attribute. Keep the ordinary owner and signature checks.
     let instance = scoped
-        && g.family(owner) == 1
+        && g.pack(owner) == Pack::Python
         && owner.file == dest.file
         && c.receiver.as_deref() == Some("self")
         && g.function(dest).owner.is_some();
@@ -194,9 +199,9 @@ fn collects(g: &Graph<'_>, site: Site, name: &str, line: u32) -> bool {
             c.name == name
                 && c.line == line
                 && c.args.len() == 1
-                && match g.family(site) {
-                    1 => c.receiver.is_none() && super::outputs::container(g, site, name),
-                    2 => {
+                && match g.pack(site) {
+                    Pack::Python => c.receiver.is_none() && super::outputs::container(g, site, name),
+                    Pack::JavaScript => {
                         c.receiver.as_deref() == Some("Array")
                             && name == "from"
                             && !g.doc(site).entry.syntax.masked.contains("Array")

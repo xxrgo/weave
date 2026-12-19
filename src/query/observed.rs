@@ -5,6 +5,7 @@ use super::{
     experiment::{bind_call, fits, label, parallel},
     routes,
 };
+use crate::facts::Pack;
 use crate::{
     facts::OutputUse,
     model::{Branch, Evidence, Observation, Reported, SerialTiming, Work},
@@ -116,7 +117,7 @@ impl Sample {
             let adapter = super::representations::adapter(g, selected, site, line, &mut factory);
             let range = super::inputs::range_edge(g, selected, site, line);
             let same_method = adapter.is_some()
-                || g.family(selected) == 0
+                || g.pack(selected) == Pack::Rust
                     && selected.file == site.file
                     && f.owner.is_some()
                     && owner.owner == f.owner;

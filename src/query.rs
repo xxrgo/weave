@@ -10,6 +10,8 @@ mod consumers;
 mod continuation;
 mod coverage;
 mod cpp;
+pub(crate) mod cpp_data;
+pub(crate) mod cpp_index;
 pub(crate) mod demand;
 pub(crate) mod design;
 pub(crate) mod dispatch;
@@ -26,6 +28,7 @@ mod modes;
 pub(crate) mod observed;
 pub(crate) mod outputs;
 mod overrides;
+pub(crate) mod packs;
 pub(crate) mod paired;
 mod peers;
 mod pipeline;
@@ -270,7 +273,7 @@ fn lookup(g: &Graph<'_>, s: Site, task: &Task) -> Finding {
     let mut check = String::new();
     if ambiguous {
         if let Some(&other) = g.definitions[f.name.as_str()].iter().find(|&&candidate| {
-            candidate != s && g.family(candidate) == g.family(s) && !g.test_only(candidate)
+            candidate != s && g.pack(candidate) == g.pack(s) && !g.test_only(candidate)
         }) {
             evidence.push(g.cite(other, g.function(other).start, "ambiguous_definition"));
         }
@@ -530,7 +533,7 @@ fn scoped(
             return entry::attach(hit, source.clone());
         }
         if !g.test_only(site)
-            && !g.doc(site).path.ends_with(".pyi")
+            && !g.doc(site).declarations_only
             && let Some(hit) =
                 growth::local(g.doc(site), g.function(site), Some((scope.1, scope.2))).or_else(
                     || {
@@ -622,6 +625,41 @@ fn qualified(
         return Some(hit);
     }
     if doc.text_only && task.scope.is_some() && !selector.starts_with('@') {
+        let mut items = doc
+            .entry
+            .syntax
+            .cpp_items
+            .iter()
+            .filter(|i| i.selected_by(selector));
+        if let Some(item) = items.next() {
+            if items.next().is_some() {
+                coverage.note("ambiguous source symbol");
+                return None;
+            }
+            let mut loc = doc.cite(item.start, &item.name, &item.kind);
+            loc.end_line = Some(item.end);
+            return Some(
+                Finding {
+                    kind: "lookup".into(),
+                    standing: "observed".into(),
+                    summary: format!(
+                        "C++ {} {} in {}.",
+                        if item.kind == "test_definition" {
+                            "definition in test source".into()
+                        } else {
+                            item.kind.replace('_', " ")
+                        },
+                        item.name,
+                        doc.path
+                    ),
+                    check: "Check build selection, definitions and test execution independently."
+                        .into(),
+                    evidence: vec![loc],
+                    ..Default::default()
+                }
+                .finish(),
+            );
+        }
         let mut matches = doc
             .focused_functions()
             .iter()
@@ -660,7 +698,13 @@ fn qualified(
                 Finding {
                     kind: "lookup".into(),
                     standing: "observed".into(),
-                    summary: format!("Rust {} {} in {}.", item.kind, item.name, doc.path),
+                    summary: format!(
+                        "{} {} {} in {}.",
+                        doc.language_name(),
+                        item.kind,
+                        item.name,
+                        doc.path
+                    ),
                     evidence: vec![site],
                     ..Default::default()
                 }
@@ -904,7 +948,7 @@ pub fn discover(
         }) {
             continue;
         }
-        if !seen.insert((&f.name, g.family(s))) {
+        if !seen.insert((&f.name, g.pack(s))) {
             continue;
         }
         let follow = best == Some(s)

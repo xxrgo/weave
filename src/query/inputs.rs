@@ -6,6 +6,7 @@ use super::{
     experiment::{bind_call, fits, label, selection},
     outputs, routes, trail,
 };
+use crate::facts::Pack;
 use crate::{
     facts::{RELATION_BUDGET, RangeInput, Relation},
     model::{Evidence, Observation},
@@ -64,7 +65,7 @@ fn bind(g: &Graph<'_>, edge: Edge) -> Option<Site> {
 // constructor as one argument of this exact call. Do not relax the rule
 // for a second statement, an unrelated call, or an inferred receiver.
 pub(super) fn range_edge(g: &Graph<'_>, owner: Site, at: Site, line: u32) -> Option<Edge> {
-    if g.family(owner) != 1 {
+    if g.pack(owner) != Pack::Python {
         return None;
     }
     let f = g.function(owner);
@@ -75,6 +76,18 @@ pub(super) fn range_edge(g: &Graph<'_>, owner: Site, at: Site, line: u32) -> Opt
         RangeInput::Length => &["range", "len"],
     };
     let sy = &g.doc(owner).entry.syntax;
+    // Only the nested length form uses len. Check file-wide bindings in
+    // one pass per collection and keep local checks tied to each call.
+    let hides_builtin = |name: &str| expected.contains(&name);
+    if sy.masked.contains("*")
+        || sy.imports.iter().any(|i| hides_builtin(&i.local))
+        || sy
+            .functions
+            .iter()
+            .any(|x| x.owner.is_none() && hides_builtin(&x.name))
+    {
+        return None;
+    }
     for &name in expected {
         let (_, inner) = calls.next()?;
         if inner.name != name
@@ -82,11 +95,6 @@ pub(super) fn range_edge(g: &Graph<'_>, owner: Site, at: Site, line: u32) -> Opt
             || inner.deferred
             || outer.region != inner.region
             || sy.masked.contains(name)
-            || sy.imports.iter().any(|i| i.local == name)
-            || sy
-                .functions
-                .iter()
-                .any(|x| x.owner.is_none() && x.name == name)
             || f.shadows(inner)
             || f.signature.as_ref()?.parameters.contains(&inner.name)
         {
@@ -204,7 +212,7 @@ fn compare(
             {
                 return None;
             }
-            let origin = if g.family(outer) == 1 {
+            let origin = if g.pack(outer) == Pack::Python {
                 outputs::unpack_origin(g, a, b)?
             } else {
                 let supplier = bind(g, a)?;

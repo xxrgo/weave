@@ -1,4 +1,4 @@
 interface:
   display_name: "Initialize Weave"
-  short_description: "Trace a project and ground useful evidence in Weave"
+  short_description: "Set up project skills and scans for ordinary requests"
   default_prompt: "Use $weave-init to prepare Weave for the next ordinary task in this project."

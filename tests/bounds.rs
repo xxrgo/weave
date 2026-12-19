@@ -1,15 +1,16 @@
 //! Reported serial observations are tied to the selected source and workload.
+mod support;
 use serde_json::Value;
 use std::{
     fs,
     io::Write,
     path::Path,
-    process::{Command, Output, Stdio},
+    process::{Output, Stdio},
 };
 use tempfile::tempdir;
 
 fn invoke(root: &Path, args: &[&str], input: &str) -> Output {
-    let mut process = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let mut process = support::authorized()
         .current_dir(root)
         .args(args)
         .arg("--json")

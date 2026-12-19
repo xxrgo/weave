@@ -1,15 +1,11 @@
 //! Distinct tasks can converge in live code without sharing a recorded premise.
+mod support;
 use serde_json::Value;
-use std::{
-    fs,
-    io::Write,
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{fs, io::Write, path::Path, process::Stdio};
 use tempfile::tempdir;
 
 fn run(root: &Path, args: &[&str], body: &str) -> Value {
-    let mut p = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let mut p = support::authorized()
         .args(args)
         .arg("--json")
         .current_dir(root)
@@ -313,7 +309,7 @@ fn an_earlier_objection_travels_into_new_work_without_exporting_prose_to_the_hoo
         .as_str()
         .unwrap();
     let project_id = cmd.split_whitespace().last().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let mut child = support::authorized()
         .current_dir(p)
         .args(["hook", "--project", project_id])
         .stdin(Stdio::piped())

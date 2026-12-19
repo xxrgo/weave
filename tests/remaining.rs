@@ -1,10 +1,11 @@
 //! The next decision must be useful without a speed target or a prompt.
+mod support;
 use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
     path::Path,
-    process::{Command, Output, Stdio},
+    process::{Output, Stdio},
 };
 use tempfile::{TempDir, tempdir};
 
@@ -271,7 +272,7 @@ fn project() -> TempDir {
     d
 }
 fn invoke(p: &Path, args: &[&str], input: &str) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let mut child = support::authorized()
         .current_dir(p)
         .args(args)
         .stdin(Stdio::piped())
@@ -845,6 +846,46 @@ fn a_line_measurement_and_a_recalled_split_keep_the_source_question() {
     let stale = read();
     assert!(!stale.to_string().contains("floor_us"));
     assert!(role(&stale, "consumer").is_none());
+}
+
+#[test]
+fn keyword_slots_retain_declaration_order_at_the_parameter_limit() {
+    let dir = tempdir().unwrap();
+    let p = dir.path();
+    let optional = (0..28)
+        .map(|i| format!("opt{i}=0"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let src = format!(
+        "from output import decorate\ndef measure(buf, n): return buf[:n]\ndef run(buf, size, *, {optional}, z):\n    result = measure(buf, size)\n    result = decorate(buf, result)\n    return result\n"
+    );
+    let api = "from source import run as step\ndef preview(data):\n    value = step(data, 3, z=1, opt22=8, opt10=0, opt9=8)\n    return value\n";
+    fs::write(
+        p.join("output.py"),
+        "def decorate(buf, result): return len(buf), result\n",
+    )
+    .unwrap();
+    fs::write(p.join("source.py"), &src).unwrap();
+    let read = |body: &str| {
+        fs::write(p.join("app.py"), body).unwrap();
+        role(
+            &get(p, &["scan", "--anchor", "app.py#preview"], ""),
+            "input_again",
+        )
+        .is_some()
+    };
+    assert!(read(api));
+    get(p, &["setup"], "");
+    assert!(read(&api.replace("data, 3,", "size=3, buf=data,")));
+    assert!(!read(&api.replace("z=1", "opt27=7")));
+    assert!(!read(&api.replace("opt22=8", "size=4")));
+    assert!(!read(&api.replace("opt10=0", "opt22=1")));
+    // A duplicated parameter is invalid even when the caller omits both defaults.
+    fs::write(p.join("source.py"), src.replace("opt27=0", "opt11=0")).unwrap();
+    assert!(!read(api));
+    fs::write(p.join("source.py"), src.replace("opt27=0", "opt27")).unwrap();
+    assert!(!read(api));
+    assert!(read(&api.replace("opt22=8", "opt27=8")));
 }
 
 #[test]

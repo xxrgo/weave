@@ -9,6 +9,7 @@ pub(super) enum Lang {
     JavaScript,
     TypeScript,
     Tsx,
+    CSharp,
 }
 
 /// What a named node means to the extractor.
@@ -42,19 +43,6 @@ pub(super) enum Role {
 const BRANCHES: &[&str] = &["consequence", "alternative"];
 
 impl Lang {
-    pub(super) fn from_path(path: &str) -> Option<Self> {
-        let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
-        let (_, ext) = file.rsplit_once('.')?;
-        match ext.to_ascii_lowercase().as_str() {
-            "rs" => Some(Self::Rust),
-            "py" | "pyi" | "pyw" => Some(Self::Python),
-            "js" | "mjs" | "cjs" | "jsx" => Some(Self::JavaScript),
-            "ts" | "mts" | "cts" => Some(Self::TypeScript),
-            "tsx" => Some(Self::Tsx),
-            _ => None,
-        }
-    }
-
     pub(super) fn language(self) -> Language {
         match self {
             Self::Rust => tree_sitter_rust::LANGUAGE.into(),
@@ -62,6 +50,7 @@ impl Lang {
             Self::JavaScript => tree_sitter_javascript::LANGUAGE.into(),
             Self::TypeScript => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
             Self::Tsx => tree_sitter_typescript::LANGUAGE_TSX.into(),
+            Self::CSharp => tree_sitter_c_sharp::LANGUAGE.into(),
         }
     }
 
@@ -74,6 +63,7 @@ impl Lang {
             return Role::Comment;
         }
         match self {
+            Self::CSharp => super::csharp::role(kind),
             Self::Rust => match kind {
                 "function_item" => Role::Function,
                 "closure_expression" => Role::Closure,

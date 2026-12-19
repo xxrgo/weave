@@ -34,6 +34,8 @@ pub(crate) fn link(g: &Graph<'_>, layout: &Layout, edge: Edge, to: Site) -> Area
     let dest = layout.at(to.file);
     let test = g.test_only(edge.owner);
     AreaLink {
+        via: Vec::new(),
+        cpp: None,
         from_area: source.id.clone(),
         to_area: dest.id.clone(),
         from: anchor(g, edge.owner),
@@ -57,8 +59,9 @@ pub(crate) fn collect(g: &Graph<'_>, areas: &Layout, selected: &[bool]) -> Topol
     let mut topology = Topology::default();
     let all = selected.iter().all(|v| *v);
     let mut targets = BTreeSet::new();
+    let mut forwarders = BTreeSet::new();
     if !all {
-        for (_, d) in g
+        for (file, d) in g
             .snapshot
             .files
             .iter()
@@ -68,10 +71,31 @@ pub(crate) fn collect(g: &Graph<'_>, areas: &Layout, selected: &[bool]) -> Topol
             for f in &d.entry.syntax.functions {
                 targets.insert(f.name.as_str());
             }
+            // A selected index module may expose names while defining no
+            // functions itself. Schedule the leaf, then verify the path.
+            let sy = &d.entry.syntax;
+            if !sy.reexports.is_empty() {
+                forwarders.insert(d.path.as_str());
+                for binding in sy.reexports.iter().chain(&sy.imports) {
+                    if let Some(name) = Graph::js_remote(g.snapshot, file, binding) {
+                        targets.insert(name.as_str());
+                    }
+                }
+            }
         }
     }
+    // A selected target may have been imported under a different name.
+    // Only schedule that candidate here. Trace its full binding below.
+    let renamed = targets
+        .iter()
+        .filter_map(|name| g.renamed.get(*name))
+        .flatten()
+        .copied()
+        .collect::<BTreeSet<_>>();
     let interested = |site: Site, index: usize| {
-        selected[site.file] || targets.contains(g.function(site).calls[index].name.as_str())
+        selected[site.file]
+            || targets.contains(g.function(site).calls[index].name.as_str())
+            || renamed.contains(&Edge { owner: site, index })
     };
     let mut groups = BTreeMap::new();
     for (file, d) in g.snapshot.files.iter().enumerate() {
@@ -105,9 +129,17 @@ pub(crate) fn collect(g: &Graph<'_>, areas: &Layout, selected: &[bool]) -> Topol
         } else {
             budget -= 1;
             let edge = Edge { owner, index };
-            match routes::resolve(g, edge) {
-                Ok(to) if selected[owner.file] || selected[to.file] => {
-                    topology.links.push(link(g, areas, edge, to))
+            match routes::trace(g, edge) {
+                Ok((to, via))
+                    if selected[owner.file]
+                        || selected[to.file]
+                        || via
+                            .iter()
+                            .any(|step| forwarders.contains(step.path.as_str())) =>
+                {
+                    let mut connection = link(g, areas, edge, to);
+                    connection.via = via;
+                    topology.links.push(connection)
                 }
                 Err(reason) if selected[owner.file] => {
                     let reason = match reason {
@@ -133,6 +165,7 @@ pub(crate) fn collect(g: &Graph<'_>, areas: &Layout, selected: &[bool]) -> Topol
             queue.push_back(group);
         }
     }
+    crate::query::cpp_index::map(g.snapshot, areas, selected, &mut topology);
     topology
         .links
         .sort_by(|a, b| (&a.from, a.line, &a.to).cmp(&(&b.from, b.line, &b.to)));

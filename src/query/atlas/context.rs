@@ -224,14 +224,15 @@ impl Search<'_, '_> {
                 if incoming && !paths::eligible(self.graph, edge.owner) {
                     continue;
                 }
-                let Ok(dest) = routes::resolve(self.graph, edge) else {
+                let Ok((dest, via)) = routes::trace(self.graph, edge) else {
                     continue;
                 };
                 if incoming && dest != here {
                     continue;
                 }
                 let next = if incoming { edge.owner } else { dest };
-                let hop = paths::link(self.graph, self.layout, edge, dest);
+                let mut hop = paths::link(self.graph, self.layout, edge, dest);
+                hop.via = via;
                 let fresh = seen.insert(next);
                 if !fresh && !hop.restricted {
                     continue;

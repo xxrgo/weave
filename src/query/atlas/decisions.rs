@@ -7,6 +7,7 @@ use crate::{
     snapshot::Snapshot,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::rc::Rc;
 
 fn dependency(kind: &str) -> bool {
     matches!(
@@ -497,7 +498,7 @@ fn explain(
 
 #[derive(serde::Serialize)]
 pub(crate) struct Objection {
-    pub change: String,
+    pub change: Rc<str>,
     #[serde(flatten)]
     pub question: Reconsider,
 }
@@ -530,6 +531,9 @@ pub(crate) fn objections<'b>(
         });
         let paths = index.upstream(targets, &mut budget);
         *limited |= paths.limited;
+        // Share one label across this change's routes. A change with no
+        // displayed route needs no allocation, even at the display limit.
+        let mut label = None;
         for route in &paths.items {
             if out.len() == SHORTLIST {
                 *limited = true;
@@ -537,7 +541,7 @@ pub(crate) fn objections<'b>(
             }
             let question = explain(s, map, key, route, paths.limited, &mut coverage, &mut memo);
             out.push(Objection {
-                change: change.to_owned(),
+                change: Rc::clone(label.get_or_insert_with(|| Rc::from(change))),
                 question,
             });
         }

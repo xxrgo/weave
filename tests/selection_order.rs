@@ -89,6 +89,34 @@ fn using_the_keys_again_is_evidence_only_with_matching_bindings() {
 }
 
 #[test]
+fn range_bindings_depend_only_on_the_builtins_the_call_uses() {
+    let t = tempfile::tempdir().unwrap();
+    let p = t.path();
+    let body = HISTORY.replace("range(n)", "range(len(source))");
+    let sample = |source: &str| {
+        fs::write(p.join("s.py"), source).unwrap();
+        let report = scan(p, "s.py#report");
+        let line = source
+            .lines()
+            .position(|l| l.contains("return convert"))
+            .unwrap()
+            + 1;
+        observe(p, &json!({"at":"s.py#convert","via":format!("s.py:{line}"),"snapshot":report["snapshot"],"calls":2})).is_ok()
+    };
+    assert!(sample(&format!("from other import len\n{HISTORY}")));
+    assert!(sample(&format!("from other import len as length\n{body}")));
+    for hidden in [
+        "from other import helper as range",
+        "from other import helper as len",
+        "def range(n): return [0]",
+        "def len(xs): return 0",
+        "from other import *",
+    ] {
+        assert!(!sample(&format!("{hidden}\n{body}")), "{hidden}");
+    }
+}
+
+#[test]
 fn a_range_built_from_length_is_unambiguous_only_with_the_two_builtin_calls() {
     let t = tempfile::tempdir().unwrap();
     let d = t.path();

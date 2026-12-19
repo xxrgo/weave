@@ -7,7 +7,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const ROUTE: &str = "<!-- weave:task -->\nFor ordinary project tasks, use the weave-task skill during the first investigation. Reuse relevant evidence already delivered. If a lookup is empty, check the actual project and retry with a verified --anchor when useful. Continue the task if Weave is unavailable. Use weave-init for setup.\n<!-- /weave:task -->\n";
+const PREVIOUS: &str = "<!-- weave:task -->\nFor ordinary project tasks, use the weave-task skill during the first investigation. Reuse relevant evidence already delivered. If a lookup is empty, check the actual project and retry with a verified --anchor when useful. Continue the task if Weave is unavailable. Use weave-init for setup.\n<!-- /weave:task -->\n";
+const FIRST_SKILLS: &str = "<!-- weave:task -->\nFor engineering choices use weave-task early. Reuse evidence or run a trusted weave scan with --anchor when useful. Continue if unavailable.\nEven after a good fix, ask what you'd change if tuning could never get you far enough. Follow promising ideas within scope. Use weave-further for a second look. Keep routine work simple. Use weave-init for setup.\n<!-- /weave:task -->\n";
+const SEVEN_SKILLS: &str = "<!-- weave:task -->\nUse weave-task for project questions and decisions. Reuse evidence or run a trusted weave scan (--anchor for a known location). Continue if unavailable.\nWhat could change the answer? Even after a good fix, ask which assumption you'd challenge for a dramatically better result. Pursue it within scope. Keep simple tasks simple. Use weave-init for setup.\n<!-- /weave:task -->\n";
+pub const ROUTE: &str = "<!-- weave:task -->\nRead weave-task for project questions and decisions. Open the skill that fits the choice. Reuse evidence or run a trusted weave scan (--anchor for known code). Continue if unavailable.\nFor open-ended improvements, plan a second look at the original goal. After a good result, read and apply weave-further. Test a way around the remaining limit before settling. Keep routine fixes simple. Use weave-init for setup.\n<!-- /weave:task -->\n";
 const LIMIT: usize = 256 * 1024;
 
 struct WritePlan {
@@ -30,14 +33,23 @@ pub(crate) struct Routing {
     pub claude: &'static str,
 }
 
+fn previous_route(text: &str) -> Option<&'static str> {
+    [PREVIOUS, FIRST_SKILLS, SEVEN_SKILLS]
+        .into_iter()
+        .find(|body| text.contains(body.trim()))
+}
+
 fn managed(text: &str) -> &'static str {
     if !text.contains("<!-- weave:task") && !text.contains("<!-- /weave:task") {
         "absent"
-    } else if text.contains(ROUTE.trim())
-        && text.matches("<!-- weave:task").count() == 1
-        && text.matches("<!-- /weave:task").count() == 1
+    } else if text.matches("<!-- weave:task").count() != 1
+        || text.matches("<!-- /weave:task").count() != 1
     {
+        "edited"
+    } else if text.contains(ROUTE.trim()) {
         "present"
+    } else if previous_route(text).is_some() {
+        "update_available"
     } else {
         "edited"
     }
@@ -129,6 +141,32 @@ fn plan(root: &Path) -> Result<Vec<WritePlan>> {
             state != "edited",
             "an instruction block was edited, original preserved"
         );
+        if let Some(previous) = previous_route(&normalized) {
+            // Upgrade only an intact block on its own lines. Preserve surrounding bytes.
+            let mut next = None;
+            for newline in ["\n", "\r\n"] {
+                let block = previous.trim_end().replace('\n', newline);
+                let Some((before, after)) = text.split_once(&block) else {
+                    continue;
+                };
+                if (before.trim_start_matches('\u{feff}').is_empty() || before.ends_with('\n'))
+                    && (after.is_empty() || after.starts_with('\n') || after.starts_with("\r\n"))
+                {
+                    let new = ROUTE.trim_end().replace('\n', newline);
+                    next = Some(format!("{before}{new}{after}").into_bytes());
+                }
+            }
+            let next = next.ok_or_else(|| {
+                anyhow::anyhow!("review edited instruction block before updating")
+            })?;
+            ensure!(next.len() <= LIMIT, "instruction file is too large");
+            writes.push(WritePlan {
+                path,
+                original: prior,
+                next,
+            });
+            continue;
+        }
         if state == "present" || claude && imports_project(&normalized, path.parent() != Some(root))
         {
             continue;

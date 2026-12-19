@@ -1,6 +1,7 @@
 //! Compare independent consumers. A common import establishes a shared
 //! spelling at a module boundary, never dispatch, purity or equivalence.
 use super::{Edge, Finding, Graph, Site, Task, scan};
+use crate::facts::Pack;
 use crate::{
     facts::{Call, Consumption},
     model::{Coverage, Evidence},
@@ -212,7 +213,7 @@ fn observe<'a>(g: &'a Graph<'_>, edge: Edge) -> Option<Use<'a>> {
     let c = g.call(edge);
     let v = c.consumption.as_deref()?;
     if c.deferred
-        || g.family(s) != 1
+        || g.pack(s) != Pack::Python
         || !g.doc(s).path.ends_with(".py")
         || g.doc(s).entry.syntax.incomplete
         || g.test_only(s)
@@ -577,7 +578,7 @@ pub(super) fn find(
     task: &Task,
     coverage: &mut Coverage,
 ) -> Option<Finding> {
-    if g.family(s) != 1 || g.test_only(s) {
+    if g.pack(s) != Pack::Python || g.test_only(s) {
         return None;
     }
     if let Some(hit) = super::forms::find(g, s, task).or_else(|| receivers(g, s, task)) {
@@ -868,7 +869,7 @@ fn receivers(g: &Graph<'_>, s: Site, task: &Task) -> Option<Finding> {
             };
             if other.args.len() != 1
                 || other.deferred
-                || g.family(e.owner) != 1
+                || g.pack(e.owner) != Pack::Python
                 || g.test_only(e.owner)
                 || g.doc(e.owner).entry.syntax.incomplete
                 || !origin(g, e.owner, &other.name, other.receiver.as_deref())

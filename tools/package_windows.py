@@ -18,6 +18,9 @@ FILES = [
     "docs/architecture.md",
     "docs/decisions.md",
     "docs/verification.md",
+    "docs/migrations/README.md",
+    "docs/migrations/49-r1/update.md",
+    "docs/migrations/49-r1/migrate.md",
     "tools/check_discovery.py",
     "examples/parcels/batches.py",
     "examples/parcels/checkout.py",
@@ -27,6 +30,11 @@ FILES = [
     "skills/weave-init/SKILL.md",
     "skills/weave-init/agents/openai.yaml",
     "skills/weave-task/SKILL.md",
+    "skills/weave-reframe/SKILL.md",
+    "skills/weave-invent/SKILL.md",
+    "skills/weave-systems/SKILL.md",
+    "skills/weave-unblock/SKILL.md",
+    "skills/weave-further/SKILL.md",
     "skills/weave-task/agents/openai.yaml",
 ]
 
@@ -45,6 +53,31 @@ def check_source_list():
     print("Checked", len(selected), "Cargo source entries")
 
 
+def check_guides(files):
+    """Compare the bytes going into the archive, even if the build tree changes."""
+    with tempfile.TemporaryDirectory() as tmp:
+        exe = Path(tmp) / "weave.exe"
+        exe.write_bytes(files["weave.exe"])
+        project = json.loads(subprocess.check_output(
+            [exe, "guide", "project", "--json"], cwd=tmp, timeout=20
+        ))
+        revision = project.get("prompt_revision", "")
+        if not re.fullmatch(rf"{project['extractor']}-r[1-9][0-9]*", revision):
+            raise RuntimeError("Rebuild the executable with this release's prompt revision")
+        guides = {
+            Path(name).parent.name.removeprefix("weave-"): name
+            for name in files if name.endswith("/SKILL.md")
+        }
+        for topic in ("update", "migrate"):
+            guides[topic] = f"docs/migrations/{revision}/{topic}.md"
+        for topic, name in guides.items():
+            embedded = subprocess.run(
+                [exe, "guide", topic], cwd=tmp, capture_output=True, timeout=20
+            )
+            if embedded.returncode or embedded.stdout != files.get(name):
+                raise RuntimeError(f"Rebuild the executable after updating {name}")
+
+
 def payload():
     inputs = {"weave.exe": ROOT / "target/release/weave.exe"}
     inputs.update({name: ROOT / name for name in FILES})
@@ -53,6 +86,7 @@ def payload():
         if path.resolve(strict=True) != path or not path.is_file():
             raise ValueError(f"Expected a regular build input for {name}")
         result[name] = path.read_bytes()
+    check_guides(result)
     manifest = "".join(
         f"{hashlib.sha256(content).hexdigest()}  {name}\n" for name, content in sorted(result.items())
     )

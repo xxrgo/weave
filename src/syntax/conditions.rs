@@ -11,7 +11,9 @@ fn parameter(node: Node, f: &Function, source: &str) -> Option<(usize, bool)> {
     let condition = peel(node.child_by_field_name("condition")?)?;
     let (leaf, positive) = match condition.kind() {
         "not_operator" => (peel(only(condition)?)?, false),
-        "unary_expression" if condition.child(0)?.kind() == "!" => (peel(only(condition)?)?, false),
+        "unary_expression" | "prefix_unary_expression" if condition.child(0)?.kind() == "!" => {
+            (peel(only(condition)?)?, false)
+        }
         "identifier" => (condition, true),
         _ => return None,
     };

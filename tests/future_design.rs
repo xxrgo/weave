@@ -1,10 +1,11 @@
 //! Proposals and evidence are separate. The CLI never executes a check.
+mod support;
 use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
     path::Path,
-    process::{Command, Output, Stdio},
+    process::{Output, Stdio},
 };
 use tempfile::tempdir;
 
@@ -12,7 +13,7 @@ fn invoke(root: &Path, args: &[&str], body: &str) -> Output {
     execute(root, &[args, &["--json"]].concat(), body)
 }
 fn execute(root: &Path, args: &[&str], body: &str) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let mut child = support::authorized()
         .current_dir(root)
         .env("PATH", "")
         .args(args)

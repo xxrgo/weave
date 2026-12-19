@@ -1,6 +1,6 @@
 # Verification notes
 
-The source checkout includes the tests and verification tools. After building Weave, you can run the checks locally without a hosted service or an architecture workspace. The optional Windows packaging step bundles the executable, documentation, both portable agent workflows, a runnable example and an integrity manifest.
+The source checkout includes the tests and verification tools. After building Weave, you can run the checks locally without a hosted service or an architecture workspace. The optional Windows packaging step bundles the executable, documentation, seven portable skills, a runnable example and an integrity manifest.
 
 ## Repeat the functional checks
 
@@ -15,21 +15,28 @@ cargo build --release --locked
 python -B tools/check_discovery.py target/release/weave.exe --batches
 python -B tools/check_view.py target/release/weave.exe
 python -B tools/check_discovery.py target/release/weave.exe
+$fixture = cargo test --locked --offline --no-run --test notebook_fixture --message-format=json | ForEach-Object { ConvertFrom-Json $_ } | Where-Object { $_.target.name -eq 'notebook_fixture' -and $_.executable }
+python -B tools/check_discovery.py $fixture.executable
 python -B tools/package_windows.py --portable --browser
 ```
 
+The regular CLI verifies denial on a fresh checkout. For positive notebook scenarios the source tests use a separate Cargo test executable with a simulated owner and incompatible project marker. Never install the fixture. The browser check builds it offline and uses it for the retained scenarios. These checks do not approve anything in the real machine store or exercise an elevated grant.
+
 The browser check defaults to Chromium. Append `--engine firefox` or `--engine webkit` to the `tools/check_view.py` command to run the same checks with those Playwright browsers installed.
 
-The packaging tool selects explicit input files, compares archive members and hashes, extracts into a disposable directory, and verifies the compiled CLI and both embedded skills. The optional browser flag exercises the extracted binary. The generated archive is unsigned.
+The packaging tool compares every selected skill with the executable's embedded guide before assembling the archive. It then verifies archive membership, bytes and checksums, extracts into a disposable directory and exercises the CLI. The optional browser flag uses the extracted binary for live and stateless views and the source test fixture for notebook scenarios. The generated archive is unsigned.
 
 For a bundle intended for other people, `--portable` rebuilds offline with path mapping for Rust and the native parser. This needs cached dependencies and MSVC support for `/experimental:deterministic` and `/pathmap`. Packaging stops if a checked checkout, Cargo home or home directory path remains in the executable. Review the files separately before distribution. Without `--portable`, the tool packages the existing local release and warns about detected build paths.
 
 ## Evidence from this build
 
-Windows x86-64, Rust 1.96.0 and Python 3.13.1. The functional suite passed 626 Rust tests and seven separate example checks. The browser check passed in headless Chromium 134.0.6998.35, WebKit 18.4 and Firefox 135.0. Tests cover the following journeys.
+The reference environment uses Windows x86-64, Rust 1.96.0 and Python 3.13.1. Run the full locked suite and seven separate example checks for the current revision. The browser tests support headless Chromium, WebKit and Firefox. Tests cover the following journeys.
 
 | Journey | What was checked |
 | --- | --- |
+| Skill migrations | All seven guides match both installations. Extra Weave-named entries remain intact and visible for review, including a byte-identical copy at another path. |
+| C++ data and build reports | Follow tables through quoted includes, preserve selected locations at the display limit, distinguish truncated references from invalid syntax and keep contradictory external claims separate from source resolution. |
+| Owner permission | Deny notebook access after setup, check checkout identity, preserve records on revocation and require a fresh confirmation for each deletion or export. Positive cases use a simulated owner. |
 | Conditional outputs | Start at a producer, a caller or a source range. Check separate first uses, renamed imports, discarded and shadowed values, unrelated diagnostics, changed helpers and loss of resolution. Compare the JSON positions and both paths in the offline view. |
 | Repeated evidence | Seven similar readers share one comparison. Check that a different caller remains visible, exact lookups still work, and exhausting the branch budget preserves unrelated operations. |
 | Measured replacements | Change the next reader with the same proposed replacement. Require the cited reader to match the measured call. Withhold the link on a different call, ambiguous binding or reassignment. |
@@ -90,7 +97,7 @@ With a relevant assertion and a local import, the same ordinary description iden
 
 ## Reproduce work removal
 
-For a short first run, add `--batches` to the discovery command. It enumerates every route of zero through five parcels over three addresses in both storage modes. The independent reference groups consecutive stops. Two shortcuts keep every label list correct and each breaks 348 of 728 manifests. Bypassing encoding for the manifest preserves both outputs. The same script records a pass in a temporary project, changes just the producer and checks whether the original evidence needs review. This tests input tracking and the separate behavioral check.
+For a short first run, add `--batches` to the discovery command. It enumerates every route of zero through five parcels over three addresses in both storage modes. The independent reference groups consecutive stops. Two shortcuts keep every label list correct and each breaks 348 of 728 manifests. Bypassing encoding for the manifest preserves both outputs. With the test fixture the same script records a pass in a temporary project, changes just the producer and checks whether the original evidence needs review. This tests input tracking and the separate behavioral check.
 
 The same [executable checks](../tools/check_discovery.py) include a shared producer with two callers. A count-only test passed when the proposed producer dropped its rows. Export then failed. For the same immutable input, sharing the validated result reduced six conversions to three and preserved both results. Reading only the input length would have skipped rejection of a bad row. The script exercises a zero-finding scan and a [proposal with a baseline observation](architecture.md#following-a-workload).
 

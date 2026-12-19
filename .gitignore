@@ -13,6 +13,9 @@
 !/src/
 !/tests/
 !/tools/
+!/releases/
+/releases/*
+!/releases/[0-9]*-r[0-9]*.md
 
 # Local files below the source directories
 **/__pycache__/

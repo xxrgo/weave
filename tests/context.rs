@@ -1,15 +1,11 @@
 //! Join current observations and durable project knowledge at precise operations.
+mod support;
 use serde_json::Value;
-use std::{
-    fs,
-    io::Write,
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{fs, io::Write, path::Path, process::Stdio};
 use tempfile::tempdir;
 
 fn run(p: &Path, args: &[&str], body: &str) -> Value {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let mut child = support::authorized()
         .current_dir(p)
         .args(args)
         .arg("--json")
@@ -158,7 +154,7 @@ fn stored_goals_follow_live_callers_across_fresh_processes_and_graph_rebuild() {
     assert!(
         f.to_string().contains("retain full order") && f.to_string().contains("stable first five")
     );
-    let cli = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let cli = support::authorized()
         .current_dir(p)
         .args(["scan", "--limit", "1"])
         .output()

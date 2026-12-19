@@ -16,7 +16,7 @@ def command(exe, root, *args, stdin=None):
     ).stdout
 
 
-def demo(exe, source, work, page, screenshot):
+def demo(exe, source, work, page, screenshot, owner_fixture):
     """One real loopback request followed by offline reports in a fresh checkout."""
     project = work / "parcel demo"
     shutil.copytree(source, project, ignore=shutil.ignore_patterns(".weave", "__pycache__"))
@@ -60,6 +60,9 @@ def demo(exe, source, work, page, screenshot):
     missing = show("ask", "Speed up absent_test_target", "--stateless")
     assert "missing observation" in missing.lower() and "--anchor" in missing
     assert not (project / ".weave").exists()
+    # The requested binary handled the browser and stateless checks above.
+    # Use only a disposable fixture notebook for the retained examples.
+    exe = owner_fixture
     command(exe, project, "setup")
     for key, fn, why in [
         ("quote", "estimate_shipping", "standard pricing applies"),
@@ -778,6 +781,12 @@ def main():
     parser.add_argument("--engine", choices=("chromium", "firefox", "webkit"), default="chromium")
     args = parser.parse_args()
     exe = args.binary.resolve(strict=True)
+    build = subprocess.check_output(
+        ["cargo", "test", "--offline", "--locked", "--test", "notebook_fixture",
+         "--no-run", "--message-format=json"], cwd=Path(__file__).resolve().parents[1])
+    owner_fixture = Path(next(item["executable"] for item in map(json.loads, build.splitlines())
+                              if item.get("target", {}).get("name") == "notebook_fixture" and item.get("executable")))
+    print("Notebook scenarios use the simulated owner in", owner_fixture)
     with sync_playwright() as playwright, tempfile.TemporaryDirectory() as tmp:
         browser = getattr(playwright, args.engine).launch(headless=True)
         page = browser.new_page(viewport={"width": 1440, "height": 1050})
@@ -786,20 +795,20 @@ def main():
         page.on("pageerror", lambda e: problems.append(str(e)))
         page.on("request", lambda r: requests.append(r.url))
         try:
-            demo(exe, args.sample.resolve(), Path(tmp), page, args.screenshot)
-            check_retained_navigation(exe, Path(tmp), page)
+            demo(exe, args.sample.resolve(), Path(tmp), page, args.screenshot, owner_fixture)
+            check_retained_navigation(owner_fixture, Path(tmp), page)
             _check_workbench(exe, args.sample.resolve(), Path(tmp), page)
-            _check_links(exe, Path(tmp), page)
-            _check_independent_inputs(exe, args.sample.resolve(), Path(tmp), page)
+            _check_links(owner_fixture, Path(tmp), page)
+            _check_independent_inputs(owner_fixture, args.sample.resolve(), Path(tmp), page)
             _check_discovery(exe, Path(tmp), page)
             _check_remaining_time(exe, Path(tmp), page)
             _check_growth(exe, Path(tmp), page)
             _check_scan(exe, Path(tmp), page)
             _check_experiment(exe, Path(tmp), page)
-            _check_connections(exe, Path(tmp), page)
-            _check_opportunities(exe, Path(tmp), page)
+            _check_connections(owner_fixture, Path(tmp), page)
+            _check_opportunities(owner_fixture, Path(tmp), page)
             _check_initial_fit(exe, Path(tmp), page)
-            _check_project_map(exe, Path(tmp), page)
+            _check_project_map(owner_fixture, Path(tmp), page)
             _check_stage_challenges(exe, Path(tmp), page)
             _check_runtime_surface(exe, Path(tmp), page)
             _check_result_branches(exe, args.sample.resolve(), Path(tmp), page)

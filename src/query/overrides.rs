@@ -1,6 +1,7 @@
 //! A reported self call may reach a subclass. Check the declared base
 //! chain, but never use it to infer runtime dispatch for ordinary callers.
 use super::{Edge, Graph, Site, experiment::label, routes};
+use crate::facts::Pack;
 use crate::{facts::ClassHead, model::Evidence};
 
 pub(super) fn head<'a>(g: &Graph<'a>, file: usize, name: &str) -> Option<&'a ClassHead> {
@@ -79,8 +80,8 @@ pub(super) fn chain(g: &Graph<'_>, edge: Edge, base: Site, derived: Site) -> Opt
     let f = g.function(derived);
     let origin = g.function(base);
     if base == derived
-        || g.family(base) != 1
-        || g.family(derived) != 1
+        || g.pack(base) != Pack::Python
+        || g.pack(derived) != Pack::Python
         || c.receiver.as_deref() != Some("self")
         || edge.owner.file != base.file
         || f.name != origin.name
@@ -113,7 +114,7 @@ pub(super) fn chain(g: &Graph<'_>, edge: Edge, base: Site, derived: Site) -> Opt
 /// A missed lexical target can suggest a counter on a single visible
 /// override. If several qualify, let the agent supply the actual receiver.
 pub(super) fn control(g: &Graph<'_>, edge: Edge, base: Site) -> Option<(String, Vec<Evidence>)> {
-    if g.family(base) != 1 || g.call(edge).receiver.as_deref() != Some("self") {
+    if g.pack(base) != Pack::Python || g.call(edge).receiver.as_deref() != Some("self") {
         return None;
     }
     let name = &g.function(base).name;

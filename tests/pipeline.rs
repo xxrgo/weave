@@ -1,15 +1,11 @@
 //! Follow a decision across scans without task wording or application names.
+mod support;
 use serde_json::Value;
-use std::{
-    fs,
-    io::Write,
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{fs, io::Write, path::Path, process::Stdio};
 use tempfile::tempdir;
 
 fn run(p: &Path, args: &[&str], body: &str) -> Value {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let mut child = support::authorized()
         .current_dir(p)
         .args(args)
         .arg("--json")

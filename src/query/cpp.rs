@@ -286,9 +286,12 @@ pub(super) fn focused(
         selector.is_some_and(|v| f.selected_by(v))
             || range.is_some_and(|(lo, hi)| lo >= f.start && hi <= f.end)
     });
-    let (function, _) = found.next()?;
+    let (function, f) = found.next()?;
     if found.next().is_some() {
         return None;
+    }
+    if let Some(v) = &f.cpp_branches {
+        return variants(doc, f.start, &f.name, v);
     }
     let file = s.files.binary_search_by(|d| d.path.cmp(&doc.path)).ok()?;
     let site = Site { file, function };
@@ -325,5 +328,58 @@ pub(super) fn rollback(doc: &Document, range: Option<(u32, u32)>) -> Option<Find
             doc.cite(g.second, "", "second_write"),
             doc.cite(g.release, "", "release"),
         ],
+    ))
+}
+
+pub(super) fn variants(
+    doc: &Document,
+    start: u32,
+    name: &str,
+    v: &crate::facts::CppBranches,
+) -> Option<Finding> {
+    let mut evidence = vec![
+        doc.cite(start, name, "target"),
+        doc.cite(v.line, &v.flag, "build_guard"),
+    ];
+    if let Some((l, flag)) = &v.second {
+        evidence.push(doc.cite(*l, flag, "build_guard"));
+        if let Some((line, name)) = &v.shared {
+            evidence.push(doc.cite(*line, name, "in_all_views"));
+        }
+        return Some(scan::question(
+            "cpp_variants",
+            format!(
+                "{} parses in all four source views of {} and {}.",
+                name, v.flag, flag
+            ),
+            "Compare responsibilities inside each branch with work shared by the four views.",
+            "Source projections do not select a target, expand macros or establish runtime execution.",
+            "Verify the actual build configuration and check the entry in each supported mode.",
+            evidence,
+        ));
+    }
+    let mut clauses = Vec::new();
+    for (site, role, label) in [
+        (&v.defined, "when_defined", "when defined"),
+        (&v.absent, "when_absent", "when absent"),
+        (&v.shared, "in_both", "in both views"),
+    ] {
+        if let Some((line, name)) = site {
+            evidence.push(doc.cite(*line, name, role));
+            clauses.push(format!("{name} {label}"));
+        }
+    }
+    Some(scan::question(
+        "cpp_variants",
+        format!(
+            "{} parses with and without {}. Examples include {}.",
+            name,
+            v.flag,
+            clauses.join(", ")
+        ),
+        "Compare what each build must preserve. Could the common operation move outside the platform-specific step?",
+        "Both source views parsed. A shared location may run under a different condition. Macro expansion, active flags and execution remain unverified.",
+        "Check the selected build flags and compare the cited calls or writes in both builds, including fallback and cleanup.",
+        evidence,
     ))
 }

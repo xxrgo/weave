@@ -10,13 +10,42 @@ use std::{
 
 pub const TASK: &str = include_str!("../../skills/weave-task/SKILL.md");
 pub const CHECKS: &str = include_str!("../../docs/decisions.md");
-const GUIDES: [(&str, &str); 2] = [("weave-init", super::GUIDE), ("weave-task", TASK)];
+const GUIDES: &[(&str, &str)] = &[
+    ("weave-init", super::GUIDE),
+    ("weave-task", TASK),
+    (
+        "weave-reframe",
+        include_str!("../../skills/weave-reframe/SKILL.md"),
+    ),
+    (
+        "weave-invent",
+        include_str!("../../skills/weave-invent/SKILL.md"),
+    ),
+    (
+        "weave-systems",
+        include_str!("../../skills/weave-systems/SKILL.md"),
+    ),
+    (
+        "weave-unblock",
+        include_str!("../../skills/weave-unblock/SKILL.md"),
+    ),
+    (
+        "weave-further",
+        include_str!("../../skills/weave-further/SKILL.md"),
+    ),
+];
+
+pub(crate) fn guide(topic: &str) -> Option<&'static str> {
+    GUIDES
+        .iter()
+        .find_map(|&(name, body)| (name.strip_prefix("weave-") == Some(topic)).then_some(body))
+}
 
 const LAYERS: [&str; 2] = [".agents", ".claude"];
 
-fn folder(root: &Path, layer: &str, name: &str, create: bool) -> Result<Option<PathBuf>> {
+fn folder(root: &Path, segments: &[&str], create: bool) -> Result<Option<PathBuf>> {
     let mut dir = root.to_owned();
-    for segment in [layer, "skills", name] {
+    for segment in segments {
         dir.push(segment);
         match dir.symlink_metadata() {
             Ok(meta) => ensure!(
@@ -47,6 +76,21 @@ struct Guide {
 fn previous_release(name: &str, hash: blake3::Hash) -> bool {
     let allowed: &[&str] = match name {
         "weave-init" => &[
+            // Before versioned update and migration prompts, LF and CRLF.
+            "046c17c7aa43f6a7422ef0b87c4749943734d8ceee0afdd5d73472a39e91a1f5",
+            "67b7ab65fb11f4552ac51fbfdc3439b6f945811b8842d1de42a4f09dd67ae115",
+            // Before enforced notebook approval, LF and CRLF.
+            "c5cdb6f206b3cbfac3ed68b70b4c11b465f1782f0c85d00058533ccbf304724c",
+            "956329eb7a215deb2ee4101a5157d05d6ad2942b71b9684e41f986df09779dd8",
+            // Earlier seven-skill bundle, LF and CRLF.
+            "f337b4189698857f5f52511214658a4053d9d5b07234b7c5bd8c8b4bbe6f52f5",
+            "9c3004f6f0d2b9b0e75b1da0587260a7c554b2e5b08a8cdd599964dea06cd2f9",
+            // First local skills bundle, LF and CRLF.
+            "d6f1abfa15795beae0424d1b4a48efaedb36502b9dec421ab6e92025d3a805a6",
+            "cb8190ad73ad15c31f37a031b0188f0e4a2eca07ed02dffe2ec1b0f43c61e54d",
+            // Shipped 44, LF and CRLF.
+            "f26ebf1fe99373bc019c77e2a2241e0033b4194408f35082d92401da2d2794f2",
+            "5fad4e343c38ba0ef9db3ce7f4810efc2ea58ce56885756904f6d070a2094ee4",
             "93f0cdc2cc36e76c9b18f234b601822ebf6fa4df5c1e508be16ca8a4e1100ab6",
             "e54f5e74cab16124f83006fa8a00fea3abbb1ac4a1de10fec4d5709c31e0e9c4",
             "f63a9c05a5dd60c6b8e4ca920d137de5c054ee3e041839445a98588dde694caf",
@@ -61,6 +105,21 @@ fn previous_release(name: &str, hash: blake3::Hash) -> bool {
             "520aa735748503bce0c0132a66f22286e0b06273adebddbc5a454badaeac0909",
         ],
         "weave-task" => &[
+            // Before enforced notebook approval, LF and CRLF.
+            "c4267ec6cfc8a775f48229f18db1dbe4ecc3f33b96a08fb7dd6a6dd13826818a",
+            "ad8e28473ba180d90b3ac04a45b50210955613b761c6c80d527258caa8f4b731",
+            // First guide with project memory, LF and CRLF.
+            "202a753469d72ad05b0a29520bd57d57de9a78983c3c63e253af3787ac4f2b17",
+            "816d3d04cd781d27161b78d63b14bfa1f55a381242d390a57dd298d3cf849c66",
+            // Earlier seven-skill bundle, LF and CRLF.
+            "c1a323362ba3249c1d70d119d405eb887a0feac6cf695d4fd99f5127b8bc33df",
+            "396b7608ee74be0745766eac64f87ebfe30128dbe07f832b3a8ecd28c8a69e27",
+            // First local skills bundle, LF and CRLF.
+            "d7c26c4c34a3b0903e43fc259c32678bf49fe5a1191293737668cd8fc45ae97c",
+            "f3facb4165ba11d2f83fcbb674f0d76afff8c1c739b7d99f90200b1230432f7d",
+            // Shipped 44, LF and CRLF.
+            "77682b11c2a98ab9e7c1dfa76123aaafbe9cf1a9a05ebdbade62eddaef465073",
+            "c7f4577e09fff9e38b4a155ed8bc92398bc1caefee118b77113c4c6b5c3d3eae",
             "89f53b6e144976c210f7fae019918e64b43bd4270ed2b93032d01936c674f458",
             "19797ac674e5678f73e90a31b2939796cdf322826359528e35b10033718dbba4",
             "f7fd72fdb279cc195e7cc022ff1d28f3004ecbc44805a402a7f99f37b92ce382",
@@ -98,6 +157,34 @@ fn previous_release(name: &str, hash: blake3::Hash) -> bool {
             "f2792fa2e27780b73302cd8c390f55dca5288492e93c747179171dd3a94812fd",
             "0e432fed091e9d518c2f6ef28c98b00f6e22f494dd9c251f1ce69cc83edfd92e",
         ],
+        "weave-reframe" => &[
+            // First local skills bundle, LF and CRLF.
+            "44e909e0c860423091baa976fef1d504c3bd234930c1211c133b788e297ba689",
+            "0f035942d2f96168d3513283e90eacc247d20f9dec242971ab67b92b73fb4cb7",
+        ],
+        "weave-invent" => &[
+            // First local skills bundle, LF and CRLF.
+            "1ac6e74275445726438a42c00d25328e11fbd20089f3bc1de3c969367ed46205",
+            "aa08229543aa9a7fec672b9509a3a61e58cbb326c3495121f8f805b709d93840",
+        ],
+        "weave-systems" => &[
+            // First local skills bundle, LF and CRLF.
+            "56d191d649038eaacf0869b0fd02c4942cf804ebfb4d6e5a66ced311ec816331",
+            "15670899cc7a286ad02e03fab19a591d141d4abbc63c791edb30cf088b63f9c2",
+        ],
+        "weave-unblock" => &[
+            // First local skills bundle, LF and CRLF.
+            "c66c774d6a9d40791703b5223b5881239eae55d913e35fbeb43ec394c0d0105f",
+            "cadd595c486d6156e20b3bf559f176f53ea586d95cc75e4cbc40ed311572ebdd",
+        ],
+        "weave-further" => &[
+            // Earlier seven-skill bundle, LF and CRLF.
+            "6d954de29ffc0d525b0833dd4c0a864e217e647a41790249bf2f5bff76c35254",
+            "7ff90585cf713c9b889bf3099ce9ac9626da3605f6e1c4e49f62c92e9482f9eb",
+            // First local skills bundle, LF and CRLF.
+            "52a2b56a35d155db48cdba01ae0791cf9e97c01b52edf35efa61198c09d71069",
+            "9c148c0192a4c7cf494e9142564846129f1eb29d55404cb52afb68369156338e",
+        ],
         _ => return false,
     };
     allowed.contains(&hash.to_hex().as_str())
@@ -106,9 +193,9 @@ fn previous_release(name: &str, hash: blake3::Hash) -> bool {
 fn missing(root: &Path) -> Result<Vec<Guide>> {
     let mut plan = vec![];
     for layer in LAYERS {
-        for (name, body) in GUIDES {
+        for &(name, body) in GUIDES {
             let mut previous = None;
-            if let Some(dir) = folder(root, layer, name, false)? {
+            if let Some(dir) = folder(root, &[layer, "skills", name], false)? {
                 let file = dir.join("SKILL.md");
                 if !file
                     .symlink_metadata()
@@ -154,6 +241,64 @@ pub fn status(root: &Path) -> &'static str {
     }
 }
 
+/// A project may have other skills with similar names. Enumerate names only.
+/// Neither a prefix nor matching bytes at another path establish ownership.
+#[derive(Default, serde::Serialize)]
+pub(crate) struct Review {
+    pub additional_entries: Vec<String>,
+    pub incomplete: bool,
+}
+
+pub(crate) fn review(root: &Path) -> Review {
+    let mut result = Review::default();
+    for host in LAYERS {
+        let dir = match folder(root, &[host, "skills"], false) {
+            Ok(Some(dir)) => dir,
+            Ok(None) => continue,
+            Err(_) => {
+                result.incomplete = true;
+                continue;
+            }
+        };
+        let Ok(entries) = fs::read_dir(dir) else {
+            result.incomplete = true;
+            continue;
+        };
+        for (index, entry) in entries.enumerate() {
+            if index >= 4096 {
+                result.incomplete = true;
+                break;
+            }
+            let Ok(entry) = entry else {
+                result.incomplete = true;
+                continue;
+            };
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if !name.to_ascii_lowercase().starts_with("weave-")
+                || GUIDES.iter().any(|(known, _)| name == *known)
+            {
+                continue;
+            }
+            if name.len() > 80
+                || !name
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+            {
+                result.incomplete = true;
+                continue;
+            }
+            result
+                .additional_entries
+                .push(format!("{host}/skills/{name}"));
+        }
+    }
+    result.additional_entries.sort_unstable();
+    result.incomplete |= result.additional_entries.len() > 32;
+    result.additional_entries.truncate(32);
+    result
+}
+
 fn plan(root: &Path) -> Result<Vec<Guide>> {
     for var in ["HOME", "USERPROFILE", "CODEX_HOME"] {
         if let Some(home) = env::var_os(var).and_then(|s| PathBuf::from(s).canonicalize().ok()) {
@@ -178,7 +323,8 @@ pub fn install(root: &Path) -> Result<()> {
         previous,
     } in plan
     {
-        let dir = folder(root, layer, name, true)?.expect("requested directory creation");
+        let dir =
+            folder(root, &[layer, "skills", name], true)?.expect("requested directory creation");
         let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
         tmp.write_all(body.as_bytes())?;
         tmp.as_file().sync_all()?;

@@ -48,7 +48,7 @@ fn parallel(g: &Graph<'_>, s: Site) -> Option<Finding> {
     for &other in g.callers.get(&c.name)?.iter().take(256) {
         let t = other.owner;
         if t.file == s.file
-            || g.family(t) != g.family(s)
+            || g.pack(t) != g.pack(s)
             || g.call(other).args != c.args
             || g.doc(t).entry.syntax.incomplete
             || g.test_only(t)

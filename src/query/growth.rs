@@ -6,10 +6,7 @@ use crate::{
 };
 
 pub(super) fn find(g: &Graph<'_>, site: Site) -> Option<Finding> {
-    if g.test_only(site)
-        || g.doc(site).entry.syntax.incomplete
-        || g.doc(site).path.ends_with(".pyi")
-    {
+    if g.test_only(site) || g.doc(site).entry.syntax.incomplete || g.doc(site).declarations_only {
         return None;
     }
     local(g.doc(site), g.function(site), None).or_else(|| split(g, site))

@@ -40,7 +40,7 @@ pub(crate) fn linked_files(g: &Graph<'_>, site: Site) -> usize {
         {
             continue;
         }
-        if let Ok(to) = routes::resolve(g, Edge { owner: site, index })
+        if let Ok((to, _)) = routes::trace(g, Edge { owner: site, index })
             && to.file != site.file
         {
             files.insert(to.file);
@@ -71,6 +71,7 @@ pub(super) fn link(
         )
     };
     Follow {
+        via: Vec::new(),
         also_from: None,
         anchor: anchor(peer_doc, peer),
         relation: relation.into(),
@@ -142,11 +143,10 @@ fn general(g: &Graph<'_>, site: Site, task: &Task, out: &mut Vec<Follow>) {
         .take(96)
     {
         let edge = Edge { owner: site, index };
-        if let Ok(dest) = routes::resolve(g, edge) {
-            add(
-                out,
-                link(g.doc(site), f, c.line, g.doc(dest), g.function(dest), false),
-            );
+        if let Ok((dest, via)) = routes::trace(g, edge) {
+            let mut next = link(g.doc(site), f, c.line, g.doc(dest), g.function(dest), false);
+            next.via = via;
+            add(out, next);
             if out.len() >= 4 {
                 break;
             }
@@ -156,18 +156,20 @@ fn general(g: &Graph<'_>, site: Site, task: &Task, out: &mut Vec<Follow>) {
         return;
     }
     for edge in g.nearby_callers(site).take(64) {
-        if routes::eligible(g, edge.owner) && routes::resolve(g, edge) == Ok(site) {
-            add(
-                out,
-                link(
-                    g.doc(site),
-                    f,
-                    g.call(edge).line,
-                    g.doc(edge.owner),
-                    g.function(edge.owner),
-                    true,
-                ),
+        if routes::eligible(g, edge.owner)
+            && let Ok((dest, via)) = routes::trace(g, edge)
+            && dest == site
+        {
+            let mut next = link(
+                g.doc(site),
+                f,
+                g.call(edge).line,
+                g.doc(edge.owner),
+                g.function(edge.owner),
+                true,
             );
+            next.via = via;
+            add(out, next);
             if out.len() == LIMIT {
                 break;
             }
@@ -177,6 +179,7 @@ fn general(g: &Graph<'_>, site: Site, task: &Task, out: &mut Vec<Follow>) {
         add(
             out,
             Follow {
+                via: Vec::new(),
                 also_from: None,
                 relation: "check".into(),
                 anchor: format!("{}:{}", test.path, test.line),
@@ -247,6 +250,7 @@ fn narrower(doc: &Document, task: &Task, report: &mut Report) {
                 anchor: target,
                 from: doc.cite(lo.max(f.start), &f.name, "overlap"),
                 to: doc.cite(f.start, &f.name, "definition"),
+                via: Vec::new(),
                 also_from: None,
             },
         );
@@ -390,6 +394,7 @@ fn live(mut report: Report, s: &Snapshot, task: &Task) -> Report {
             add(
                 &mut report.follow,
                 Follow {
+                    via: Vec::new(),
                     also_from: None,
                     relation: "focus".into(),
                     anchor: key,
@@ -444,6 +449,7 @@ fn shared(snapshot: &Snapshot, scope: &crate::terms::Scope, out: &mut Vec<Follow
                         relation: "check_example".into(),
                         from: doc.cite(f.start, &f.name, "target"),
                         to: doc.cite(f.start, &f.name, "definition"),
+                        via: Vec::new(),
                         also_from: None,
                     });
                 }
@@ -466,6 +472,7 @@ fn shared(snapshot: &Snapshot, scope: &crate::terms::Scope, out: &mut Vec<Follow
                     relation: "loop_call".into(),
                     from: doc.cite(outer, &f.name, "outer_loop"),
                     to: doc.cite(line, &f.name, "per_item"),
+                    via: Vec::new(),
                     also_from: None,
                 });
             }
@@ -512,6 +519,7 @@ fn shared(snapshot: &Snapshot, scope: &crate::terms::Scope, out: &mut Vec<Follow
                 relation: "shared_callee".into(),
                 anchor: anchor(dest, f),
                 from: cite(entries[0]),
+                via: Vec::new(),
                 also_from: Some(cite(entries[1])),
                 to: dest.cite(f.start, &f.name, "definition"),
             },
@@ -571,6 +579,7 @@ pub(crate) fn attach(report: Report, snapshot: &Snapshot, task: &Task) -> Report
                 relation: "alternative".into(),
                 anchor: anchor(&snapshot.files[i], f),
                 from: from.clone(),
+                via: Vec::new(),
                 also_from: None,
                 to: peer.clone(),
             };
@@ -642,6 +651,7 @@ pub(crate) fn attach(report: Report, snapshot: &Snapshot, task: &Task) -> Report
                         relation: kind.into(),
                         anchor: target,
                         from: from.clone(),
+                        via: Vec::new(),
                         also_from: None,
                         to: to.clone(),
                     },
@@ -649,5 +659,6 @@ pub(crate) fn attach(report: Report, snapshot: &Snapshot, task: &Task) -> Report
             }
         }
     }
+    super::cpp_index::attach(snapshot, task, &mut r);
     r
 }

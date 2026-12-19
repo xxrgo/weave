@@ -10,7 +10,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-pub const EXTRACTOR: u32 = 44;
+pub const EXTRACTOR: u32 = 49;
 
 #[derive(Clone, Debug)]
 pub struct Input {
@@ -22,7 +22,7 @@ pub struct Input {
 
 impl Input {
     pub fn prepare(&mut self, prior: &Cache) {
-        if (syntax::supports(&self.path) || syntax::cpp(&self.path))
+        if syntax::packs::for_path(&self.path).id != crate::facts::Pack::Text
             && prior
                 .get(&self.path)
                 .is_none_or(|e| e.digest != self.digest)
@@ -66,6 +66,8 @@ pub type Cache = BTreeMap<String, Entry>;
 #[derive(Debug)]
 pub struct Document {
     pub path: String,
+    pub pack: crate::facts::Pack,
+    pub declarations_only: bool,
     pub text: String,
     pub entry: Entry,
     pub text_only: bool,
@@ -73,6 +75,10 @@ pub struct Document {
 }
 
 impl Document {
+    pub(crate) fn language_name(&self) -> &'static str {
+        syntax::packs::for_path(&self.path).name
+    }
+
     /// An unqualified declaration cannot shadow a second item or a
     /// callable with the same spelling. Preserve ambiguity for the caller.
     pub(crate) fn named_item(
@@ -101,9 +107,12 @@ impl Document {
             digest,
             prepared,
         } = input;
-        let text_only = !syntax::supports(&path);
+        let handler = syntax::packs::for_path(&path);
+        let pack = handler.id;
+        let text_only = !handler.shared_graph();
+        let declarations_only = handler.declarations_only(&path);
         let entry = prior.unwrap_or_else(|| {
-            let syntax = if text_only && !syntax::cpp(&path) {
+            let syntax = if pack == crate::facts::Pack::Text {
                 Syntax::default()
             } else {
                 prepared.unwrap_or_else(|| syntax::extract(&path, &text))
@@ -112,6 +121,8 @@ impl Document {
         });
         Self {
             path,
+            pack,
+            declarations_only,
             text,
             text_only,
             entry,
@@ -266,14 +277,77 @@ impl Snapshot {
     ) -> Self {
         let mut id = blake3::Hasher::new();
         id.update(&EXTRACTOR.to_le_bytes());
+        coverage.packs.clear();
         for doc in &files {
+            *coverage.packs.entry(doc.pack).or_default() += 1;
             id.update(doc.path.as_bytes());
             id.update(&[0]);
             id.update(doc.entry.digest.as_bytes());
             if doc.text_only {
-                coverage.text_files += 1;
-                if !doc.entry.syntax.cpp_work.is_empty() {
+                let native = doc.entry.syntax.cpp.as_deref();
+                if let Some(unit) = native {
+                    if unit.truncated {
+                        coverage.note("C++ data limit");
+                    }
+                    let totals = coverage.cpp.get_or_insert_with(Default::default);
+                    totals.files += 1;
+                    totals.data_limited_files += usize::from(unit.truncated);
+                    *totals.file_kinds.entry(unit.category().into()).or_default() += 1;
+                    totals.test_files += usize::from(unit.test);
+                    totals.unsupported_declarators += unit.unavailable;
+                    totals.partial_files += usize::from(unit.partial);
+                    totals.declarations += unit.declarations.len() + unit.types.len();
+                    if unit.functions.iter().any(|v| !v.incomplete || v.variants)
+                        || !unit.types.is_empty()
+                        || !unit.declarations.is_empty()
+                        || matches!(unit.category(), "data" | "wrapper" | "directives")
+                    {
+                        totals.syntax_files += 1;
+                        coverage.syntax_files += 1;
+                    } else {
+                        totals.text_files += 1;
+                        coverage.text_files += 1;
+                    }
+                    for fun in &unit.functions {
+                        if fun.incomplete && !fun.variants {
+                            totals.unavailable += 1;
+                            continue;
+                        }
+                        totals.definitions += 1;
+                        totals.guarded_definitions += usize::from(fun.decl.guarded);
+                        totals.variant_functions += usize::from(fun.variants);
+                        totals.call_sites += fun.calls.len();
+                        if unit.test {
+                            totals.test_definitions += 1;
+                            totals.test_call_sites += fun.calls.len();
+                        }
+                        totals.assertion_sites += fun.checks.len();
+                        for c in &fun.calls {
+                            totals.deferred_calls += usize::from(c.deferred);
+                            totals.guarded_calls += usize::from(c.guarded);
+                            totals.build_dependent_calls +=
+                                usize::from(c.build || fun.decl.guarded);
+                        }
+                    }
+                    if unit.unavailable > 0 {
+                        coverage.note("unsupported C++ declarators")
+                    }
+                    if unit.partial {
+                        coverage.note("C++ syntax incomplete");
+                    }
+                } else {
+                    coverage.text_files += 1
+                }
+                if native.is_some_and(|v| v.test && v.functions.iter().any(|f| !f.incomplete)) {
+                    coverage.note("C++ test references do not establish execution");
+                } else if !doc.entry.syntax.cpp_work.is_empty() {
                     coverage.note("limited C++ analysis");
+                } else if !doc.entry.syntax.cpp_items.is_empty() {
+                    coverage.note("C++ definitions for navigation only");
+                } else if native
+                    .is_some_and(|v| matches!(v.category(), "data" | "wrapper" | "directives"))
+                {
+                    coverage.note("C++ data and directives for navigation only");
                 } else if !crate::text::prose_or_data(&doc.path) {
                     coverage.note("text only for unparsed sources");
                 }
@@ -281,7 +355,16 @@ impl Snapshot {
                 coverage.syntax_files += 1;
             }
             if doc.entry.syntax.cpp_partial {
-                coverage.note("some C++ functions could not be analyzed");
+                let cpp = &doc.entry.syntax.cpp_work;
+                if cpp.iter().any(|f| f.cpp_branches.is_some()) {
+                    coverage.note("conditional C++ paths analyzed separately");
+                }
+                if cpp
+                    .iter()
+                    .any(|f| f.pipeline.is_none() && f.cpp_branches.is_none())
+                {
+                    coverage.note("some C++ functions could not be analyzed");
+                }
             }
             if doc.entry.syntax.incomplete {
                 coverage.note("syntax incomplete");

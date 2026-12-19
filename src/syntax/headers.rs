@@ -10,7 +10,7 @@ use crate::facts::{Prototype, TranslationUnit};
 
 pub(super) fn header(path: &str) -> bool {
     path.rsplit_once('.')
-        .is_some_and(|(_, ext)| matches!(ext, "h" | "hpp" | "hh" | "hxx"))
+        .is_some_and(|(_, ext)| matches!(ext, "h" | "hpp" | "hh" | "hxx" | "inl" | "ipp" | "tpp"))
 }
 
 pub(super) fn observe(root: Node, src: &str) -> Option<TranslationUnit> {

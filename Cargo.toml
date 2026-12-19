@@ -15,6 +15,11 @@ include = [
     "/skills/weave-init/SKILL.md",
     "/skills/weave-init/agents/openai.yaml",
     "/skills/weave-task/SKILL.md",
+    "/skills/weave-reframe/SKILL.md",
+    "/skills/weave-invent/SKILL.md",
+    "/skills/weave-systems/SKILL.md",
+    "/skills/weave-unblock/SKILL.md",
+    "/skills/weave-further/SKILL.md",
     "/skills/weave-task/agents/openai.yaml",
     "/tools/*.py",
 ]
@@ -26,15 +31,24 @@ clap = { version = "4.6", features = ["derive"] }
 getrandom = "0.4"
 globset = "0.4"
 ignore = "0.4"
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 tempfile = "3"
 tree-sitter = "0.27"
+tree-sitter-c-sharp = "0.25"
 tree-sitter-cpp = "0.23.4"
 tree-sitter-javascript = "0.25"
 tree-sitter-python = "0.25"
 tree-sitter-rust = "0.24"
 tree-sitter-typescript = "0.23"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_Registry", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+
+[[test]]
+name = "notebook_fixture"
+path = "tests/support/fixture.rs"
+harness = false
 
 [[bin]]
 name = "weave"

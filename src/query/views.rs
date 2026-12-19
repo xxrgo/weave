@@ -116,7 +116,7 @@ pub(super) fn peer(g: &Graph<'_>, edge: Edge, source: Site) -> Option<Peer> {
             || site == edge.owner
             || Some(site) == common
             || input.field == ours.field
-            || g.family(site) != g.family(source)
+            || g.pack(site) != g.pack(source)
             || input.receiver_type != ours.receiver_type
             || !valid(g, site, input)
             || common.is_some() && calculation(g, site, input) != common

@@ -60,13 +60,15 @@ pub(super) fn callbacks(g: &Graph<'_>, file: usize, task: &Task, r: &mut Report)
             continue;
         }
         let from = doc.cite(c.line, &c.name, "callback_call");
-        match routes::target(g, file, None, c) {
+        let mut via = Vec::new();
+        match routes::target_with(g, file, None, c, Some(&mut via)) {
             Ok(dest) => trail::add(
                 &mut r.follow,
                 Follow {
                     relation: "callback_call".into(),
                     anchor: trail::anchor(g.doc(dest), g.function(dest)),
                     from,
+                    via,
                     also_from: None,
                     to: g.cite(dest, g.function(dest).start, "definition"),
                 },
@@ -139,11 +141,18 @@ pub(super) fn append(g: &Graph<'_>, root: Site, task: &Task, r: &mut Report) {
     }
     let mut remaining = 32;
     for (dest, path) in walk.reached {
-        if path.iter().any(|e| {
-            routes::support(g, *e)
-                .iter()
-                .any(|p| p.role != "construction")
-        }) {
+        let via = path
+            .iter()
+            .flat_map(|e| routes::support(g, *e))
+            .collect::<Vec<_>>();
+        if via.len() > crate::model::MAX_EVIDENCE
+            || via.iter().any(|p| {
+                !matches!(
+                    p.role.as_str(),
+                    "construction" | "import" | "reexport" | "export"
+                )
+            })
+        {
             continue;
         }
         let next = g.function(dest);
@@ -157,6 +166,7 @@ pub(super) fn append(g: &Graph<'_>, root: Site, task: &Task, r: &mut Report) {
                 anchor: trail::anchor(doc, next),
                 relation: "continue".into(),
                 from: cite(first),
+                via,
                 also_from: Some(cite(*second)),
                 to: g.cite(dest, next.start, "definition"),
             };
@@ -168,7 +178,7 @@ pub(super) fn append(g: &Graph<'_>, root: Site, task: &Task, r: &mut Report) {
                 }
                 remaining -= 1;
                 let edge = super::Edge { owner: dest, index };
-                if let Ok(target) = routes::resolve(g, edge)
+                if let Ok((target, support)) = routes::trace(g, edge)
                     && !path.iter().any(|e| e.owner == target)
                     && let Some(hit) =
                         super::scan::local(g.doc(target), g.function(target), None, false)
@@ -182,6 +192,7 @@ pub(super) fn append(g: &Graph<'_>, root: Site, task: &Task, r: &mut Report) {
                         g.function(target),
                         false,
                     );
+                    step.via = support;
                     step.relation = format!("inspect_{}", hit.kind);
                     trail::add(&mut r.follow, step);
                     break;
@@ -189,14 +200,16 @@ pub(super) fn append(g: &Graph<'_>, root: Site, task: &Task, r: &mut Report) {
             }
             link
         } else if task.anchor.is_none() {
-            trail::link(
+            let mut step = trail::link(
                 g.doc(root),
                 g.function(root),
                 g.call(first).line,
                 doc,
                 next,
                 false,
-            )
+            );
+            step.via = via;
+            step
         } else {
             continue;
         };

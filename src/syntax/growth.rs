@@ -1,8 +1,6 @@
 //! Connect only direct statements. An assignment, callback or unrelated
 //! branch between sites can change the identity or lifetime of the data.
-use super::{
-    Function, MAX_FUNCTIONS, MAX_NODES, MAX_SOURCE_BYTES, Node, lang, parse_with, start_line,
-};
+use super::{Function, MAX_FUNCTIONS, MAX_NODES, MAX_SOURCE_BYTES, Node, lang, start_line};
 use crate::facts::{Growth, LoopWork};
 
 pub(super) fn code<'a>(n: Node, src: &'a str) -> &'a str {
@@ -38,6 +36,7 @@ pub(super) fn member(n: Node) -> Option<(Node, Node)> {
     let (obj, key) = match n.kind() {
         "attribute" => ("object", "attribute"),
         "member_expression" => ("object", "property"),
+        "member_access_expression" => ("expression", "name"),
         "field_expression" if n.child_by_field_name("value").is_some() => ("value", "field"),
         "field_expression" => ("argument", "field"),
         _ => return None,
@@ -46,6 +45,9 @@ pub(super) fn member(n: Node) -> Option<(Node, Node)> {
 }
 // Retain exact, short paths only. Never compare truncated expressions.
 pub(super) fn path<'a>(mut n: Node, src: &'a str) -> Option<&'a str> {
+    if super::csharp::positional(n) {
+        n = only(n)?;
+    }
     let text = code(n, src);
     if text.len() > 96
         || !text
@@ -72,7 +74,7 @@ fn borrowed(n: Node) -> Option<Node> {
 pub(super) fn iteration<'a>(n: Node, src: &'a str) -> Option<(&'a str, &'a str)> {
     let (var, input) = match n.kind() {
         "for_expression" => ("pattern", "value"),
-        "for_statement" => ("left", "right"),
+        "for_statement" | "foreach_statement" => ("left", "right"),
         "for_in_statement" if n.child_by_field_name("operator")?.kind() == "of" => {
             ("left", "right")
         }
@@ -183,18 +185,21 @@ fn membership<'a>(
                 return None;
             }
         }
-        "push" => {
+        "push" | "Add" => {
             let call = if skip {
                 cond
-            } else if cond.kind() == "unary_expression" && cond.child(0)?.kind() == "!" {
+            } else if matches!(cond.kind(), "unary_expression" | "prefix_unary_expression")
+                && cond.child(0)?.kind() == "!"
+            {
                 peel(only(cond)?)?
             } else {
                 return None;
             };
             let (seq, name, args) = method(call, src)?;
-            let expected = match call.child_by_field_name("function")?.kind() {
-                "field_expression" => "contains",
-                "member_expression" => "includes",
+            let expected = match (verb, call.child_by_field_name("function")?.kind()) {
+                ("push", "field_expression") => "contains",
+                ("push", "member_expression") => "includes",
+                ("Add", "member_access_expression") => "Contains",
                 _ => return None,
             };
             if seq != store || name != expected || path(borrowed(only(args)?)?, src)? != item {
@@ -263,13 +268,17 @@ pub(super) fn observe(n: Node, src: &str) -> Option<Growth> {
     })
 }
 
-fn cpp_name(node: Node, src: &str) -> Option<(String, Option<String>)> {
+pub(super) fn cpp_name(node: Node, src: &str) -> Option<(String, Option<String>)> {
     let mut decl = node.child_by_field_name("declarator")?;
     for _ in 0..5 {
         if decl.kind() == "function_declarator" {
             break;
         }
-        decl = decl.child_by_field_name("declarator")?;
+        decl = decl.child_by_field_name("declarator").or_else(|| {
+            (decl.kind() == "reference_declarator")
+                .then(|| decl.named_child(0))
+                .flatten()
+        })?;
     }
     if decl.kind() != "function_declarator" {
         return None;
@@ -304,7 +313,7 @@ fn cpp_name(node: Node, src: &str) -> Option<(String, Option<String>)> {
 /// The C++ pass has no global call edges and never changes the
 /// general text index. Keep even empty definitions for ambiguity checks.
 pub fn focused_cpp(path: &str, src: &str) -> Vec<Function> {
-    unit(path, src, &mut None, &mut None)
+    unit(path, src, &mut None, &mut None, None)
 }
 
 pub(super) fn unit(
@@ -312,24 +321,25 @@ pub(super) fn unit(
     src: &str,
     details: &mut Option<Box<crate::facts::TranslationUnit>>,
     members: &mut Option<Box<crate::facts::MemberFile>>,
+    graph: Option<&mut Option<Box<crate::facts::CppFile>>>,
 ) -> Vec<Function> {
-    let ext = path
-        .rsplit('.')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if !matches!(
-        ext.as_str(),
-        "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" | "h"
-    ) || lang::is_test_path(path)
-        || src.len() > MAX_SOURCE_BYTES
-    {
+    if !super::cpp(path) || src.len() > MAX_SOURCE_BYTES {
         return vec![];
     }
-    let Some(tree) = parse_with(tree_sitter_cpp::LANGUAGE.into(), src) else {
+    let Some(tree) = super::native::parse(src) else {
         return vec![];
     };
     let root = tree.root_node();
+    if let Some(graph) = graph {
+        *graph = Some(Box::new(super::cpp_index::extract(
+            root,
+            src,
+            lang::is_test_path(path),
+        )));
+    }
+    if lang::is_test_path(path) {
+        return vec![];
+    }
     *members = super::handoffs::surface(root, src).map(Box::new);
     let guards = super::cleanup::observe(root, src);
     if !guards.is_empty() {
@@ -337,7 +347,7 @@ pub(super) fn unit(
     }
     // Recovery inside an unrelated method must not erase every intact
     // function. Recovery outside a definition can affect ownership.
-    if root.has_error() && !super::pipeline::isolated(root) {
+    if root.has_error() && !super::native::clear(root, src, true) {
         return vec![];
     }
     let mut out = Vec::new();
@@ -367,6 +377,11 @@ pub(super) fn unit(
                     }
                     alternatives.add(node, src);
                     out.push(Function {
+                        cpp_branches: if intact {
+                            None
+                        } else {
+                            super::native::branches(node, src, &name)
+                        },
                         member_flow: if intact && owner.is_some() {
                             super::handoffs::flow(node, src).map(Box::new)
                         } else {

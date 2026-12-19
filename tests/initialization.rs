@@ -1,13 +1,10 @@
 //! Fresh CLI processes with no AEL, shared chat or installed harness.
+mod support;
 use serde_json::Value;
-use std::{
-    fs,
-    path::Path,
-    process::{Command, Output},
-};
+use std::{fs, path::Path, process::Output};
 use tempfile::tempdir;
 fn invoke(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_weave"))
+    support::authorized()
         .current_dir(root)
         .args(args)
         .arg("--json")

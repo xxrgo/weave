@@ -1,14 +1,15 @@
 //! The actual command is invoked only inside these isolated projects.
+mod support;
 use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
     path::Path,
-    process::{Command, Output, Stdio},
+    process::{Output, Stdio},
 };
 use tempfile::tempdir;
 fn run(dir: &Path, args: &[&str], input: &[u8]) -> Output {
-    let mut p = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let mut p = support::authorized()
         .current_dir(dir)
         .args(args)
         .stdin(Stdio::piped())

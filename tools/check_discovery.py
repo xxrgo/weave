@@ -789,7 +789,7 @@ def check_batches(binary, root):
     assert hit["kind"] == "result_branch"
     assert [e["symbol"] for e in hit["evidence"] if e["role"] == "unpack_test"] == ["manifest", "labels"]
     assert not (root / ".weave").exists()
-    run("setup")
+    scope = run("setup")["memory"]
     assert run("scan", *focus)["findings"] == cold["findings"]
     print(hit["summary"])
     print(hit["alternative"])
@@ -816,6 +816,13 @@ def check_batches(binary, root):
     print(f"All {n} label lists agreed. The shortcut broke {bad} manifests.")
     print("Computing counts before encoding passed both checks in every case.")
 
+    if scope == "off":
+        denied = subprocess.run([binary, "remember", "Preserve parcel counts", "--at", "batches.py:manifest",
+                                 "--check", "Compare counts"], cwd=root, capture_output=True, timeout=20)
+        assert denied.returncode == 3 and not (root / ".weave/records.v1.json").exists()
+        print("Memory off. Setup did not authorize retention. Use the test fixture for notebook cases.")
+        return False
+    assert scope == "reports"
     # A shortcut that passed before indexing was introduced. The entry and
     # check stay byte-identical. Only the producer changes in the next step.
     old = shortcut.replace("    if indexed:\n        return stops, list(accumulate(counts)), True\n", "")
@@ -835,6 +842,7 @@ def check_batches(binary, root):
     assert file.read_bytes() == shortcut.encode()
     assert check_routes(program(shortcut)) == (bad, n)
     print("Changing only pack reopened the earlier pass. Replaying the check exposed the error.")
+    return True
 
 
 def check_composition(binary, root):
@@ -986,7 +994,7 @@ def main():
     if not __debug__:
         raise SystemExit("Run with Python assertions enabled.")
     with tempfile.TemporaryDirectory() as tmp:
-        check_batches(args.binary.resolve(strict=True), Path(tmp))
+        reports = check_batches(args.binary.resolve(strict=True), Path(tmp))
     if args.batches:
         return
     with tempfile.TemporaryDirectory() as tmp:
@@ -995,12 +1003,12 @@ def main():
         check_discovery(args.binary.resolve(strict=True), Path(tmp))
     with tempfile.TemporaryDirectory() as tmp:
         check_growth(args.binary.resolve(strict=True), Path(tmp))
-    with tempfile.TemporaryDirectory() as tmp:
-        check_opportunities(args.binary.resolve(strict=True), Path(tmp))
-    with tempfile.TemporaryDirectory() as tmp:
-        check_existing_index(args.binary.resolve(strict=True), Path(tmp))
-    with tempfile.TemporaryDirectory() as tmp:
-        check_project_map(args.binary.resolve(strict=True), Path(tmp))
+    if reports:
+        for check in (check_opportunities, check_existing_index, check_project_map):
+            with tempfile.TemporaryDirectory() as tmp:
+                check(args.binary.resolve(strict=True), Path(tmp))
+    else:
+        print("Three retained-history scenarios require the simulated owner. See docs/verification.md.")
     with tempfile.TemporaryDirectory() as tmp:
         check_conditional_policy(args.binary.resolve(strict=True), Path(tmp))
     with tempfile.TemporaryDirectory() as tmp:

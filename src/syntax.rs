@@ -1,5 +1,5 @@
 //! Bounded, deterministic Tree-sitter adapter producing [`Syntax`] facts for
-//! Rust, Python, JavaScript/JSX and TypeScript/TSX.
+//! the built-in language packs.
 //!
 //! The tree is walked with an explicit stack (no recursion). Parsing, node
 //! visits and every per-file/per-function list are capped; hitting a cap or
@@ -25,6 +25,8 @@ mod cleanup;
 mod collections;
 mod comparisons;
 mod conditions;
+mod cpp_index;
+mod csharp;
 mod demand;
 mod effects;
 mod forms;
@@ -35,10 +37,13 @@ pub use growth::focused_cpp;
 mod handoffs;
 mod headers;
 mod items;
+mod javascript;
 mod keys;
 mod lang;
 mod mutations;
+mod native;
 mod outputs;
+pub(crate) mod packs;
 mod patterns;
 mod pipeline;
 mod platform;
@@ -76,38 +81,47 @@ const MAX_LITERAL_CHARS: usize = 250;
 /// Siblings inspected when deciding whether a `return` is the final statement.
 const MAX_TAIL_SCAN: usize = 64;
 
-/// C++ observations stay local to the selected function.
+/// C++ observations use their own qualified, source-only resolver.
 pub(crate) fn cpp(path: &str) -> bool {
-    let ext = path
-        .rsplit('.')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    matches!(
-        ext.as_str(),
-        "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" | "h"
-    )
+    packs::for_path(path).id == crate::facts::Pack::Cpp
 }
 /// Whether the general call and declaration graph covers this file.
-pub fn supports(path: &str) -> bool {
-    Lang::from_path(path).is_some()
+#[cfg(test)]
+fn supports(path: &str) -> bool {
+    packs::for_path(path).shared_graph()
 }
 
 /// Extracts syntax facts. Unsupported paths, oversized sources and aborted
 /// parses yield empty facts marked incomplete.
 pub fn extract(path: &str, source: &str) -> Syntax {
-    if cpp(path) {
+    let pack = packs::for_path(path);
+    if pack.id == crate::facts::Pack::Cpp {
         let mut header = None;
         let mut member_file = None;
+        let mut native_file = None;
         let functions =
             if source.contains('#') || headers::header(path) || source.contains("unique_ptr") {
-                growth::unit(path, source, &mut header, &mut member_file)
+                growth::unit(
+                    path,
+                    source,
+                    &mut header,
+                    &mut member_file,
+                    Some(&mut native_file),
+                )
             } else {
+                // Bare translation units still have direct calls.
+                native_file = cpp_index::bare(path, source);
                 focused_cpp(path, source)
             };
         let cpp_partial = functions.iter().any(|f| f.pipeline.is_none());
         return Syntax {
             member_file,
+            cpp_items: if functions.is_empty() {
+                native::declarations(path, source)
+            } else {
+                vec![]
+            },
+            cpp: cpp_index::finish(native_file, &functions),
             cpp_work: functions,
             cpp_partial,
             header,
@@ -118,7 +132,7 @@ pub fn extract(path: &str, source: &str) -> Syntax {
         incomplete: true,
         ..Syntax::default()
     };
-    let Some(lang) = Lang::from_path(path) else {
+    let Some(lang) = pack.language(path) else {
         return incomplete;
     };
     if source.len() > MAX_SOURCE_BYTES {
@@ -214,6 +228,7 @@ struct Walker<'s> {
     builtin_params: HashMap<usize, Vec<String>>,
     literals: Vec<Literal>,
     imports: Vec<Import>,
+    reexports: Vec<Import>,
     serial_steps: Vec<crate::facts::SerialStep>,
     array_uses: Vec<crate::facts::ArrayUse>,
     plain_classes: Vec<String>,
@@ -287,6 +302,7 @@ impl<'s> Walker<'s> {
             builtin_params: HashMap::new(),
             literals: Vec::new(),
             imports: Vec::new(),
+            reexports: Vec::new(),
             serial_steps: Vec::new(),
             array_uses: Vec::new(),
             plain_classes: Vec::new(),
@@ -429,12 +445,15 @@ impl<'s> Walker<'s> {
             field_sources: self.field_sources,
             functions: self.functions,
             items: self.items,
+            cpp: None,
             cpp_work: vec![],
+            cpp_items: vec![],
             member_file: None,
             header: None,
             cpp_partial: false,
             literals: self.literals,
             imports: self.imports,
+            reexports: self.reexports,
             serial_steps: self.serial_steps,
             array_uses: self.array_uses,
             plain_classes: self.plain_classes,
@@ -648,7 +667,7 @@ impl<'s> Walker<'s> {
                 "identifier" | "shorthand_property_identifier_pattern"
             ) || self.lang == Lang::Python && target.kind() == "attribute"
             {
-                if self.lang == Lang::Python
+                if matches!(self.lang, Lang::Python | Lang::CSharp)
                     || self.lang.is_js()
                         && (node.kind() != "variable_declarator"
                             || node.child_by_field_name("name") != Some(target)
@@ -681,6 +700,10 @@ impl<'s> Walker<'s> {
     }
 
     fn import(&mut self, node: Node) {
+        if self.lang.is_js() {
+            self.es_bindings(node);
+            return;
+        }
         if node.kind() == "use_declaration" {
             self.rust_use(node);
             return;
@@ -694,10 +717,6 @@ impl<'s> Walker<'s> {
             "import_from_statement" => raw
                 .strip_prefix("from ")
                 .and_then(|s| s.split_once(" import ")),
-            "import_statement" if self.lang.is_js() => raw
-                .strip_prefix("import ")
-                .and_then(|s| s.split_once(" from "))
-                .map(|(names, module)| (module, names)),
             _ => None,
         }) else {
             return;
@@ -713,8 +732,7 @@ impl<'s> Walker<'s> {
             && source.len() <= 192
             && source
                 .chars()
-                .all(|c| c.is_alphanumeric() || "_./:-".contains(c))
-            && (!self.lang.is_js() || names.trim().starts_with('{'));
+                .all(|c| c.is_alphanumeric() || "_./:-".contains(c));
         let annotation = self.lang == Lang::Python
             && !direct
             && source.len() <= 192
@@ -758,6 +776,9 @@ impl<'s> Walker<'s> {
 
     fn visit(&mut self, node: Node, ctx: &Rc<Ctx>) -> Plan {
         let here = start_line(node);
+        if self.lang == Lang::CSharp && self.csharp_skip(node, ctx) {
+            return Plan::Skip;
+        }
         if ctx.receiver.is_some() && ctx.exits {
             self.state.observe(node, ctx, self.lang, self.src);
         }
@@ -789,6 +810,9 @@ impl<'s> Walker<'s> {
                 }
                 self.plain_classes.push(name.into());
             }
+        }
+        if self.lang.is_js() && node.kind() == "export_statement" {
+            self.es_bindings(node);
         }
         if ctx.func.is_none()
             && matches!(
@@ -1080,18 +1104,19 @@ impl<'s> Walker<'s> {
             }
         }
         let owner = self.enclosing_type(node);
+        let lexical_params = if self.lang == Lang::Python {
+            bindings::parameters(node, self.src).or_else(|| forms::parameters(node, self.src))
+        } else {
+            None
+        };
         let mut function = Function {
-            keyword_only: (self.lang == Lang::Python)
-                .then(|| bindings::keyword_only(node))
-                .flatten(),
+            keyword_only: lexical_params
+                .as_deref()
+                .and_then(|names| bindings::keyword_only(node, names)),
+            lexical_params,
             handoff: result_use::observe(node, self.src, self.lang).map(Box::new),
             selection_form: if self.lang == Lang::Python {
                 forms::selection(node, self.src).map(Box::new)
-            } else {
-                None
-            },
-            lexical_params: if self.lang == Lang::Python {
-                bindings::parameters(node, self.src).or_else(|| forms::parameters(node, self.src))
             } else {
                 None
             },
@@ -1176,6 +1201,9 @@ impl<'s> Walker<'s> {
     }
 
     fn enclosing_type(&self, node: Node) -> Option<String> {
+        if self.lang == Lang::CSharp {
+            return csharp::owner(node, self.src);
+        }
         let mut parent = node.parent()?;
         // Decorators preserve the lexical owner. Signature resolution still
         // rejects a wrapped callable, which may have arbitrary dispatch.
@@ -1233,6 +1261,7 @@ impl<'s> Walker<'s> {
         match self.lang {
             Lang::Rust => self.has_rust_test_attribute(node),
             Lang::Python => self.test_path && name.starts_with("test"),
+            Lang::CSharp => csharp::test(node, self.src) || self.test_path,
             _ => false,
         }
     }
@@ -1302,6 +1331,10 @@ impl<'s> Walker<'s> {
                     f.child_by_field_name("property")?,
                     f.child_by_field_name("object"),
                 ),
+                "member_access_expression" if self.lang == Lang::CSharp => (
+                    f.child_by_field_name("name")?,
+                    f.child_by_field_name("expression"),
+                ),
                 _ => return None,
             };
             let receiver = receiver.map(|r| compact(self.text(r), MAX_NAME_CHARS));
@@ -1352,9 +1385,16 @@ impl<'s> Walker<'s> {
         {
             self.alias_write(id, callee, &name, &arg_nodes);
         }
-        if lang::is_assertion(&name, receiver.as_deref()) {
+        if lang::is_assertion(&name, receiver.as_deref())
+            || self.lang == Lang::CSharp && receiver.as_deref() == Some("Assert")
+        {
             self.site(ctx, |f| &mut f.assertions, at);
-            if let Some(actual) = arg_nodes.first() {
+            let actual = if self.lang == Lang::CSharp {
+                csharp::assertion_input(&name, &arg_nodes)
+            } else {
+                arg_nodes.first().copied()
+            };
+            if let Some(actual) = actual {
                 self.assert_input(ctx, actual.byte_range());
             }
         } else {
@@ -1367,6 +1407,8 @@ impl<'s> Walker<'s> {
             .collect();
         let named = if self.lang == Lang::Python {
             outputs::keywords(&arg_nodes, self.src)
+        } else if self.lang == Lang::CSharp && arg_nodes.iter().any(|n| !csharp::positional(*n)) {
+            Some(Box::new(crate::facts::KeywordArgs::Unsupported))
         } else {
             None
         };
@@ -1376,10 +1418,12 @@ impl<'s> Walker<'s> {
                 .child_by_field_name("function")
                 .is_some_and(|f| f.kind() == "scoped_identifier");
         let returned = node.parent().is_some_and(|parent| {
-            matches!(parent.kind(), "return_statement" | "return_expression")
-                || self.lang == Lang::Rust
-                    && parent.kind() == "block"
-                    && node.next_sibling().is_some_and(|next| next.kind() == "}")
+            matches!(
+                parent.kind(),
+                "return_statement" | "return_expression" | "arrow_expression_clause"
+            ) || self.lang == Lang::Rust
+                && parent.kind() == "block"
+                && node.next_sibling().is_some_and(|next| next.kind() == "}")
         });
         let construction = (self.lang == Lang::Python && returned)
             .then(|| bindings::construction(node, receiver.as_deref()?, self.src))

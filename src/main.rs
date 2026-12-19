@@ -1,4 +1,4 @@
-//! Weave runs entirely on local evidence. Only explicit setup enables persisted facts.
+// Weave runs entirely on local evidence. Only explicit setup enables persisted facts.
 mod branches;
 mod facts;
 mod foundations;
@@ -68,9 +68,13 @@ enum Command {
     Scan(Scan),
     /// Map components, source paths, cross-component calls, tests and review gaps.
     Map(initialization::map::Options),
-    /// Print the setup, task or checks guide, or the project instruction.
+    /// Install project instructions and skills only. Leaves the index and hooks alone.
+    Teach,
+    /// List built-in language packs, source extensions and analysis limits.
+    Languages,
+    /// Print a skill, project instruction, checks guide or versioned update or migration prompt.
     Guide {
-        #[arg(default_value="init",value_parser=["init","task","checks","project"])]
+        #[arg(default_value="init",value_parser=["init","task","reframe","invent","systems","unblock","further","checks","project","update","migrate","migration"])]
         topic: String,
     },
     /// Inspect current input coverage, the initial investigation and local hook status.
@@ -87,10 +91,10 @@ enum Command {
         /// Add only the project Codex prompt hook. Codex still requires trust review.
         #[arg(long)]
         codex: bool,
-        /// Install project-scoped weave-init and weave-task skills without replacing local edits.
+        /// Install project-scoped Weave skills without replacing local edits.
         #[arg(long)]
         skills: bool,
-        /// Install both skill sets and add a short route to project instruction files.
+        /// Install Weave skills and add a short route to project instruction files.
         #[arg(long)]
         instructions: bool,
         /// Copy this executable into the private .weave directory. Never replaces a different copy.
@@ -128,6 +132,11 @@ enum Command {
     Impact {
         #[arg(long,default_value_t=3,value_parser=clap::value_parser!(u8).range(1..=5))]
         limit: u8,
+    },
+    /// Inspect or review human authorization for this checkout.
+    Memory {
+        #[command(subcommand)]
+        command: records::permission::Memory,
     },
     /// Inspect stored reports and their current anchor states.
     Memories,
@@ -387,6 +396,15 @@ impl Selection {
 }
 #[derive(Args)]
 struct Scan {
+    /// Limit notebook context to open rechecks and unresolved inputs.
+    #[arg(long, requires = "anchor", conflicts_with = "stateless")]
+    revisit: bool,
+    /// Experimental. Read one externally reported C++ call from stdin with a 64-hex configuration digest.
+    /// JSON fields: version (1), compiler, config, snapshot, source, line, column,
+    /// target, start, end. Use exact project paths and one-based byte columns.
+    /// This external claim stays separate from standalone source candidates.
+    #[arg(long, requires = "anchor", conflicts_with_all = ["observe", "serve", "from"])]
+    cpp_config: Option<String>,
     /// Use declarations from a JSON file or - for stdin, without saving them.
     #[arg(long, value_name = "FILE", conflicts_with = "serve")]
     from: Option<PathBuf>,
@@ -398,6 +416,9 @@ struct Scan {
     /// Skip project storage, including saved observations.
     #[arg(long)]
     stateless: bool,
+    /// Read existing project evidence without publishing a new graph.
+    #[arg(long, conflicts_with = "stateless")]
+    no_refresh: bool,
     /// Maximum independent findings.
     #[arg(long,default_value_t=3,value_parser=clap::value_parser!(u8).range(1..=5))]
     limit: u8,
@@ -423,9 +444,12 @@ impl From<Scan> for Ask {
                 .max_files
                 .unwrap_or(workspace::DEFAULT_FILES as u32),
             scope: Some(scan.selection),
+            cpp_config: scan.cpp_config,
             from: scan.from,
             anchor: scan.anchor,
+            revisit: scan.revisit,
             stateless: scan.stateless,
+            no_refresh: scan.no_refresh,
             serial_ms: scan.serial_ms,
             split_ms: scan.split_ms,
             limit: scan.limit,
@@ -437,11 +461,15 @@ impl From<Scan> for Ask {
 
 #[derive(Args)]
 struct Ask {
+    #[arg(skip)]
+    revisit: bool,
     /// Use a supplied architecture map for this query only.
     #[arg(long, value_name = "FILE", conflicts_with = "serve")]
     from: Option<PathBuf>,
     #[arg(skip)]
     scope: Option<Selection>,
+    #[arg(skip)]
+    cpp_config: Option<String>,
     /// Optional with --anchor. Describes the task or performance measure.
     #[arg(default_value = "")]
     task: String,
@@ -463,6 +491,9 @@ struct Ask {
     /// Keep all analysis in memory, bypassing any existing project index.
     #[arg(long)]
     stateless: bool,
+    /// Read existing project evidence without publishing a new graph.
+    #[arg(long, conflicts_with = "stateless")]
+    no_refresh: bool,
     /// Include changed code at local branch tips, even without setup.
     #[arg(long, conflicts_with = "no_branches")]
     branches: bool,
@@ -487,10 +518,12 @@ struct Setup {
     calls: usize,
     reused: usize,
     index_current: bool,
+    memory: &'static str,
     agent_initialization: initialization::Review,
     project_map: initialization::map::Summary,
     task_guide: &'static str,
     project_skills: &'static str,
+    skill_review: initialization::skills::Review,
     project_instructions: initialization::instructions::Routing,
     #[serde(skip_serializing_if = "Option::is_none")]
     local_cli: Option<String>,
@@ -501,6 +534,22 @@ struct Setup {
     delivery: serde_json::Value,
     #[serde(skip_serializing_if = "Option::is_none")]
     codex: Option<&'static str>,
+}
+
+fn print_skill_review(
+    out: &mut impl io::Write,
+    review: &initialization::skills::Review,
+) -> io::Result<()> {
+    for path in &review.additional_entries {
+        writeln!(out, "Review {path} · ownership unknown, left untouched")?;
+    }
+    if review.incomplete {
+        writeln!(
+            out,
+            "Skill inventory incomplete. Inspect both host skill directories before cleanup."
+        )?;
+    }
+    Ok(())
 }
 
 fn prepare(root: &Path) -> Result<Setup> {
@@ -523,15 +572,20 @@ fn status(
     published: bool,
 ) -> Setup {
     let g = graph::Graph::new(&snapshot);
-    let functions = g.definitions.values().map(Vec::len).sum();
-    let calls = g.callers.values().map(Vec::len).sum();
+    let native = snapshot.coverage.cpp.as_ref();
+    let functions =
+        g.definitions.values().map(Vec::len).sum::<usize>() + native.map_or(0, |c| c.definitions);
+    let calls =
+        g.callers.values().map(Vec::len).sum::<usize>() + native.map_or(0, |c| c.call_sites);
     Setup {
         schema: SCHEMA,
         index_current: published || !snapshot.changed,
+        memory: records::permission::status(project).unwrap_or("unavailable"),
         agent_initialization: initialization::inspect(project, &snapshot),
         project_map: initialization::map::summary(project, &snapshot),
         task_guide: "weave guide task",
         project_skills: initialization::skills::status(root),
+        skill_review: initialization::skills::review(root),
         project_instructions: initialization::instructions::status(root),
         local_cli: None,
         instruction_files_updated: None,
@@ -753,6 +807,24 @@ fn investigate_again(root: &Path, ask: &Ask, previous: &mut Option<Resident>) ->
     validate(ask)?;
     let direct = model::SerialTiming::supplied(ask.serial_ms.as_deref(), ask.split_ms.as_deref())
         .map_err(anyhow::Error::msg)?;
+    let supplied_build = if let Some(config) = ask.cpp_config.as_deref() {
+        use std::io::{IsTerminal, Read};
+        ensure!(
+            !io::stdin().is_terminal(),
+            "expected one compiler observation on stdin for a stable snapshot"
+        );
+        let mut bytes = Vec::new();
+        io::stdin().take(4097).read_to_end(&mut bytes)?;
+        ensure!(
+            bytes.len() <= 4096 && bytes.iter().find(|c| !c.is_ascii_whitespace()) == Some(&b'{'),
+            "expected one compiler observation object (4096 bytes maximum)"
+        );
+        let build = serde_json::from_slice(&bytes)
+            .map_err(|_| anyhow::anyhow!("invalid compiler observation"))?;
+        Some((config, build))
+    } else {
+        None
+    };
     let sample = ask
         .scope
         .as_ref()
@@ -860,6 +932,7 @@ fn investigate_again(root: &Path, ask: &Ask, previous: &mut Option<Resident>) ->
         lead_with_bound(&mut findings, bound, ask.limit);
     }
     if valid
+        && !ask.no_refresh
         && snapshot.changed
         && !snapshot.limited
         && ask.from.is_none()
@@ -882,6 +955,16 @@ fn investigate_again(root: &Path, ask: &Ask, previous: &mut Option<Resident>) ->
         "stateless"
     };
     let mut report = Report::new(mode, &snapshot.id, coverage, findings);
+    if let Some((config, build)) = supplied_build {
+        ensure!(
+            valid && query::cpp_data::validate(&snapshot, &task, &build, config),
+            "stale, ambiguous or inconsistent compiler observation"
+        );
+        report.cpp_build = Some(Box::new(model::ReportedBuild {
+            verified: false,
+            claim: build,
+        }));
+    }
     report.context = context;
     if valid {
         report = query::trail::attach(report, &snapshot, &task);
@@ -1024,7 +1107,7 @@ fn evaluate(
     supplied: Option<&query::atlas::catalog::Catalog>,
 ) -> (Coverage, Vec<model::Finding>, Option<model::ProjectContext>) {
     let mut coverage = snapshot.coverage.clone();
-    let notes = project
+    let mut notes = project
         .map(records::storage::read)
         .transpose()
         .unwrap_or_else(|_| {
@@ -1032,6 +1115,10 @@ fn evaluate(
             None
         })
         .unwrap_or_default();
+    if ask.revisit {
+        records::rechecks::note_limits(&notes, &mut coverage);
+        records::retain_open(&mut notes, snapshot);
+    }
     let mut findings =
         investigate_snapshot(snapshot, task, ask.limit as usize, &notes, &mut coverage);
     let compare = ask.branches || (project.is_some() && !ask.no_branches && !task.lookup);
@@ -1162,9 +1249,38 @@ fn print_report(out: &mut impl Write, report: &Report) -> io::Result<()> {
             .unwrap_or_default();
         writeln!(
             out,
-            "Scope  {} parsed, {} local C++, {} incomplete, {} text only, {} documents{entry}",
-            scope.intact, scope.local_cpp, scope.incomplete, scope.unparsed, scope.documents
+            "Scope  {} general syntax, {} local C++, {} C++ test sources, {} incomplete, {} text only, {} documents{entry}",
+            scope.intact,
+            scope.local_cpp,
+            scope.test_source_files,
+            scope.incomplete,
+            scope.unparsed,
+            scope.documents
         )?;
+        if scope.test_source_files > 0 {
+            writeln!(
+                out,
+                "  C++ tests · {} files · {} definitions · {} calls · {} assertion sites · execution unverified",
+                scope.test_source_files,
+                scope.test_definitions,
+                scope.test_call_sites,
+                scope.assertion_sites
+            )?;
+        }
+        if scope.declaration_files > 0 {
+            writeln!(
+                out,
+                "  C++ · {} files with declarations or directives only",
+                scope.declaration_files
+            )?;
+        }
+        if scope.conditional_functions > 0 {
+            writeln!(
+                out,
+                "  C++ · {} functions checked across build variants",
+                scope.conditional_functions
+            )?;
+        }
         if let Some(gap) = scope.gaps.first()
             && scope
                 .entry
@@ -1437,6 +1553,146 @@ fn print_report(out: &mut impl Write, report: &Report) -> io::Result<()> {
             )?;
         }
     }
+    if let Some(build) = &report.cpp_build {
+        let b = &build.claim;
+        writeln!(
+            out,
+            "Unverified external claim · {} for {}  {}:{}:{} -> {}:{}-{} (check compiler and build inputs)",
+            b.compiler,
+            b.config,
+            model::compact(&b.source, 256),
+            b.line,
+            b.column,
+            model::compact(&b.target, 256),
+            b.start,
+            b.end
+        )?;
+    }
+    if let Some(data) = &report.cpp_data {
+        writeln!(
+            out,
+            "C++ {}  {}{}",
+            data.category,
+            data.basis,
+            if data.limited {
+                " Partial results."
+            } else {
+                ""
+            }
+        )?;
+        for v in &data.sites {
+            writeln!(
+                out,
+                "  {}:{}  {} {}{}{}  {}",
+                model::compact(&v.path, 256),
+                v.line,
+                v.kind,
+                v.name,
+                v.guard
+                    .map(|line| format!(
+                        " (guard at {line} {})",
+                        v.condition.as_deref().unwrap_or_default()
+                    ))
+                    .unwrap_or_default(),
+                if v.test { " (test source)" } else { "" },
+                v.preview
+            )?;
+        }
+    }
+    if let Some(native) = report.cpp.as_deref() {
+        if !native.overloads.is_empty() {
+            writeln!(out, "C++ · ambiguous selector. Use one of these ranges")?;
+            for anchor in &native.overloads {
+                writeln!(out, "  {anchor}")?;
+            }
+        } else {
+            writeln!(
+                out,
+                "C++ source candidates · {} incoming · {} outgoing · check the active build",
+                native.callers.len(),
+                native.callees.len()
+            )?;
+            for (kind, rows) in [("Caller", &native.callers), ("Callee", &native.callees)] {
+                for e in rows.iter().take(4) {
+                    let p = &e.proof;
+                    let other = if kind == "Caller" { &e.from } else { &e.to };
+                    writeln!(
+                        out,
+                        "  {kind}  {other}  · call at {}:{} · {}{}{}{}",
+                        e.line,
+                        p.column,
+                        p.basis,
+                        if p.test { " · test source" } else { "" },
+                        if p.deferred {
+                            " · deferred callback"
+                        } else {
+                            ""
+                        },
+                        if p.guarded { " · guarded" } else { "" }
+                    )?;
+                    if let Some(guard) = &p.build_guard {
+                        writeln!(
+                            out,
+                            "    Build  {guard} · line {}",
+                            p.guard_line.unwrap_or(0)
+                        )?;
+                    }
+                    if let Some(at) = &p.receiver_declaration {
+                        writeln!(out, "    Receiver  {at}")?;
+                    }
+                    if let Some(at) = &p.declaration {
+                        writeln!(out, "    Declaration  {at}")?;
+                    }
+                    if !p.checks.is_empty() {
+                        writeln!(
+                            out,
+                            "    {} checks  {} · execution unverified",
+                            p.checks[0].kind,
+                            p.checks
+                                .iter()
+                                .map(|v| format!("{} L{}", v.name, v.line))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )?;
+                    }
+                }
+            }
+            if !native.unresolved.is_empty() {
+                writeln!(
+                    out,
+                    "  Unresolved here  {}",
+                    native
+                        .unresolved
+                        .iter()
+                        .map(|(k, v)| format!("{k} ({v})"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )?;
+            }
+            for s in native
+                .unresolved_sites
+                .iter()
+                .filter(|s| s.reason.contains("ambiguous") || s.reason == "conditional build")
+                .take(3)
+            {
+                writeln!(
+                    out,
+                    "    {} at {}:{} · {}",
+                    s.name, s.line, s.column, s.reason
+                )?;
+            }
+            if native.callers.len() > 4 || native.callees.len() > 4 {
+                writeln!(out, "  More source locations in --json")?;
+            }
+        }
+        if native.omitted > 0 {
+            writeln!(
+                out,
+                "  {} more sites beyond the navigation budget",
+                native.omitted
+            )?;
+        }
+    }
     if !report.follow.is_empty() {
         writeln!(out, "Follow with scan --anchor (verify bindings)")?;
         for link in &report.follow {
@@ -1453,6 +1709,22 @@ fn print_report(out: &mut impl Write, report: &Report) -> io::Result<()> {
                 link.from.path,
                 link.from.line
             )?;
+            // The short report has already printed complete finding evidence.
+            // Keep each JSON link independently usable.
+            if report
+                .findings
+                .iter()
+                .any(|f| link.via.iter().all(|step| f.evidence.contains(step)))
+            {
+                continue;
+            }
+            for step in &link.via {
+                writeln!(
+                    out,
+                    "    {}  {}:{}  {}",
+                    step.role, step.path, step.line, step.symbol
+                )?;
+            }
         }
     }
     Ok(())
@@ -1479,7 +1751,31 @@ fn run(cli: Cli) -> Result<()> {
     );
     let root = workspace::root(&cli.root)?;
     let mut out = io::BufWriter::new(io::stdout().lock());
+    if matches!(
+        &cli.command,
+        Command::Remember(_)
+            | Command::Recheck { .. }
+            | Command::Memories
+            | Command::Forget { .. }
+            | Command::Impact { .. }
+    ) {
+        records::permission::require(&prepared(&root)?)?;
+    }
     match cli.command {
+        Command::Memory { command } => match store::Project::open(&root)? {
+            Some(p) => records::permission::manage(&p, command, cli.json, &mut out)?,
+            None if matches!(command, records::permission::Memory::Status) => {
+                if cli.json {
+                    emit(
+                        &mut out,
+                        &serde_json::json!({"schema":1,"project":root,"scope":"off","prepared":false,"read":false,"recheck":false,"forget":"each","export":"each"}),
+                    )?;
+                } else {
+                    writeln!(out, "Project {root:?}\nMemory off · project not prepared")?;
+                }
+            }
+            None => anyhow::bail!("prepare this checkout before requesting approval"),
+        },
         Command::Map(options) => {
             if options.export {
                 emit(&mut out, &initialization::map::export(&root, &options)?)?;
@@ -1785,15 +2081,18 @@ fn run(cli: Cli) -> Result<()> {
                 investigate(
                     dir,
                     &Ask {
+                        revisit: false,
                         task: prompt.into(),
                         from: None,
                         scope: None,
+                        cpp_config: None,
                         anchor: None,
                         serial_ms: None,
                         split_ms: None,
                         limit: 1,
                         max_files: workspace::DEFAULT_FILES as u32,
                         stateless: false,
+                        no_refresh: false,
                         branches: false,
                         no_branches: false,
                     },
@@ -1810,20 +2109,62 @@ fn run(cli: Cli) -> Result<()> {
                 writeln!(out, "Codex project hook {status}")?;
             }
         }
-        Command::Guide { topic } => {
-            let guide = if topic == "project" {
-                initialization::instructions::ROUTE
-            } else if topic == "task" {
-                initialization::skills::TASK
-            } else if topic == "checks" {
-                initialization::skills::CHECKS
+        Command::Teach => {
+            let updated = initialization::instructions::install(&root)?;
+            let review = initialization::skills::review(&root);
+            if cli.json {
+                emit(
+                    &mut out,
+                    &serde_json::json!({
+                        "schema": SCHEMA, "instruction_files_updated": updated,
+                        "project_instructions": initialization::instructions::status(&root),
+                        "project_skills": initialization::skills::status(&root),
+                        "skill_review": review,
+                        "delivery": {"verified": false},
+                        "index": "untouched"
+                    }),
+                )?;
             } else {
-                initialization::GUIDE
+                writeln!(
+                    out,
+                    "Weave skills installed. Project instruction files updated: {updated}. Index and hooks untouched. Host delivery unverified."
+                )?;
+                print_skill_review(&mut out, &review)?;
+            }
+        }
+        Command::Languages => {
+            let packs = syntax::packs::PACKS;
+            if cli.json {
+                emit(
+                    &mut out,
+                    &serde_json::json!({
+                        "schema": SCHEMA, "extractor": snapshot::EXTRACTOR, "packs": packs,
+                        "fallback": "text"
+                    }),
+                )?;
+            } else {
+                for pack in packs {
+                    writeln!(out, "{}  .{}", pack.name, pack.extensions.join(" ."))?;
+                    writeln!(out, "  {}. {}", pack.capabilities.join(", "), pack.limits)?;
+                }
+                writeln!(out, "Other eligible files retain text and path evidence.")?;
+            }
+        }
+        Command::Guide { topic } => {
+            let guide = match topic.as_str() {
+                "project" => initialization::instructions::ROUTE,
+                "checks" => initialization::skills::CHECKS,
+                "update" => initialization::UPDATE,
+                "migrate" | "migration" => initialization::MIGRATE,
+                _ => initialization::skills::guide(&topic).context("unknown skill")?,
             };
             if cli.json {
                 emit(
                     &mut out,
-                    &serde_json::json!({"schema":SCHEMA,"topic":topic,"guide":guide}),
+                    &serde_json::json!({"schema":SCHEMA,"topic":topic,"guide":guide,
+                        "prompt_revision":initialization::PROMPT_REVISION,
+                        "extractor":snapshot::EXTRACTOR,"read_only_scan":true,
+                        "limits":{"files":workspace::DEFAULT_FILES,"file_bytes":workspace::MAX_FILE_BYTES,"bytes":workspace::MAX_BYTES}}),
                 )?;
             } else {
                 out.write_all(guide.as_bytes())?;
@@ -1877,6 +2218,9 @@ fn run(cli: Cli) -> Result<()> {
                         initialization::skills::install(&root)?;
                     }
                     s.project_skills = initialization::skills::status(&root);
+                    if instructions || skills {
+                        s.skill_review = initialization::skills::review(&root);
+                    }
                     if codex {
                         s.codex = Some(hook::configure(&root, true)?);
                         s.delivery["status"] = serde_json::json!(hook::installation(&root));
@@ -1903,10 +2247,47 @@ fn run(cli: Cli) -> Result<()> {
                     s.calls,
                     s.reused
                 )?;
+                if let Some(c) = &s.coverage.cpp {
+                    writeln!(
+                        out,
+                        "C++ file kinds  {}",
+                        c.file_kinds
+                            .iter()
+                            .map(|(kind, count)| format!("{kind} {count}"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )?;
+                    writeln!(
+                        out,
+                        "C++ · {}/{} files parsed · {} definitions · {} call expressions · {} variant-aware · {} unavailable bodies · {} unsupported signatures",
+                        c.syntax_files,
+                        c.files,
+                        c.definitions,
+                        c.call_sites,
+                        c.variant_functions,
+                        c.unavailable,
+                        c.unsupported_declarators
+                    )?;
+                    writeln!(
+                        out,
+                        "C++ tests · {} files · {} definitions · {} calls · {} assertion sites · execution unverified",
+                        c.test_files, c.test_definitions, c.test_call_sites, c.assertion_sites
+                    )?;
+                }
+                if let Some(c) = s.coverage.cpp.as_ref()
+                    && c.data_limited_files > 0
+                {
+                    writeln!(
+                        out,
+                        "  C++ data references truncated in {} files. Source syntax is checked separately.",
+                        c.data_limited_files
+                    )?;
+                }
                 for reason in s.coverage.reasons {
                     writeln!(out, "  {reason}")?;
                 }
                 writeln!(out, "Snapshot {}", s.snapshot)?;
+                writeln!(out, "Project memory {} · weave memory status", s.memory)?;
                 writeln!(out, "Private graph in .weave/ · automatic refresh on query")?;
                 writeln!(
                     out,
@@ -1954,7 +2335,7 @@ fn run(cli: Cli) -> Result<()> {
                 if s.agent_initialization.state != "reported" {
                     writeln!(
                         out,
-                        "Agent setup continues with weave guide. Trace a real path and a failure case, retain supported findings if allowed, then check retrieval in a fresh process."
+                        "For an optional project investigation, see weave guide init. Check delivery on a fresh task."
                     )?;
                 }
                 writeln!(
@@ -1962,6 +2343,7 @@ fn run(cli: Cli) -> Result<()> {
                     "Ordinary tasks · {} · project skills {}",
                     s.task_guide, s.project_skills
                 )?;
+                print_skill_review(&mut out, &s.skill_review)?;
                 writeln!(
                     out,
                     "Project instructions · Codex {} · Claude {} · host use unverified",
@@ -1998,6 +2380,11 @@ fn run(cli: Cli) -> Result<()> {
 }
 
 fn main() -> ExitCode {
+    // Cargo runs the harness-free fixture with no command or a test filter.
+    #[cfg(test)]
+    if std::env::args_os().len() <= 2 && Cli::try_parse().is_err() {
+        return ExitCode::SUCCESS;
+    }
     match run(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e)
@@ -2005,6 +2392,10 @@ fn main() -> ExitCode {
                 .is_some_and(|io| io.kind() == io::ErrorKind::BrokenPipe) =>
         {
             ExitCode::SUCCESS
+        }
+        Err(e) if e.is::<records::permission::Denied>() => {
+            eprintln!("weave: {e:#}");
+            ExitCode::from(3)
         }
         Err(e) => {
             eprintln!("weave: {e:#}");

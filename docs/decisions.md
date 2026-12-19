@@ -151,7 +151,25 @@ With permission, `--watch-handoff file#caller` on `remember` tracks a direct pro
 
     weave remember "keep the chosen row" --at view.py#preview --watch-handoff view.py#preview --test checks.py#test_choice --check "Swap tied rows and check which identity reaches the next reader"
 
-When retention is authorized, bind a reusable finding with `weave remember "goal" --at file:symbol --must-hold "guarantee" --test test_file:test_symbol --check "separating case" --because "reason" --alternative "option" --caveat "risk" --revisit "retry condition"`. Keep failed attempts and objections. Verify retrieval at the original operation in a fresh scan. Never retain prompts or sensitive inputs.
+### A private trial for one checkout
+
+Start with `weave memory status`. A fresh checkout is off. `setup` prepares the source index only. Checkout files, hooks, chat instructions and environment variables cannot approve retention. A denied memory command exits 3. Continue the task without saving. For a read-only request always use `scan --stateless`.
+
+**Owner only.** Use a trusted executable outside the checkout in a separate administrator terminal. Keep agents unprivileged and do not elevate a checkout-provided executable. Supply the absolute project path with `--root`. Review the displayed path, prior permission and change before entering the confirmation. Decline by cancelling.
+
+- `weave memory allow alternatives --root PATH` permits local reads of existing history and saves blocked alternatives with a reason, revisit condition, test, check and grounded alternative or premise. Rechecks on those reports are allowed.
+- `weave memory allow reports --root PATH` also permits general reports and measurements. Changing scope requires a fresh human decision. Returning to alternatives narrows future writes.
+- `weave memory revoke --root PATH` turns off notebook use while preserving records. It does not erase data or recall past output.
+
+The ordinary console can request `weave forget ID` or `weave memory export ID`. First inspect the exact report with `weave memories`. Confirm the matching action, ID and fresh code in the owner console for that same root within two minutes. The waiting command holds the writer lock. Cancellation or timeout leaves history intact. Approval applies to one attempt. Export prints the original report as JSON locally, excluding recheck history. Review and authorize any subsequent transfer separately. Weave sends nothing.
+
+**Trust boundary.** The machine stores scope and the latest confirmation digest under `HKLM\SOFTWARE\Policies\Weave\Memory\v1` on Windows or in root-owned `/etc/weave` on Unix, keyed by checkout path and notebook directory identity. Protect that location from ordinary writes. Everyone using this CLI with access to the same checkout on that machine shares its scope. Keep the checkout private. This gate governs this version of Weave. It cannot stop direct file access, an older program, a privileged agent or copying local output. Never put secrets or transcripts in the notebook.
+
+Before choosing a routine fix use `weave scan --anchor file.py#operation --revisit`. This limits retained context to active open checks and unresolved inputs. Use a normal anchored scan for a broader decision, a new requirement or a change outside tracked files. A quiet scan cannot rule those out. A failed check remains open. There is no read receipt. Ignore suggestions that cannot affect this task.
+
+Keep a report only if a future change could reverse a real choice. Check for an existing account first. Use a stable `--intent-id`, narrow `--at`, `--alternative-at` for an implementation or separate `--premise` and `--premise-at` for its dependency. Include the blocker, retry condition and distinguishing test. Record against the final sources with `--snapshot` from before checking. Use the same intent and inputs for a correction. History remains accessible. With separate removal permission use `weave forget ID` for each unwanted version, then inspect `weave memories` since removing the newest can reveal older ones. Revoke the grant to end the trial. Keep .weave local. Share independently reviewed tests or design rationale separately.
+
+With reports permission, bind a reusable finding with `weave remember "goal" --at file:symbol --must-hold "guarantee" --test test_file:test_symbol --check "separating case" --because "reason" --alternative "option" --caveat "risk" --revisit "retry condition"`. Keep failed attempts and objections. Verify retrieval at the original operation in a fresh scan. Never retain prompts or sensitive inputs.
 
 When an existing implementation is a real candidate, bind its exact source with --alternative-at. If authorized to track its dependencies, add --watch-calls 1 or --watch-calls 2 for a simple chain of returned calls. Inspect each location first. The candidate and each step use one of the eight source and check slots.
 

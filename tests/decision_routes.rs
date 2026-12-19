@@ -500,6 +500,47 @@ fn wider_and_tighter_structured_queries_replay_their_own_selection_without_publi
 }
 
 #[test]
+fn multiple_objections_keep_their_change_and_order_at_the_display_limit() {
+    let dir = tempdir().unwrap();
+    let p = dir.path();
+    let mut map = project(p);
+    for i in 0..4 {
+        map["contracts"].as_array_mut().unwrap().push(
+            json!({"id":format!("rule{i}"),"kind":"decision","statement":"Keep all effects.",
+            "alternatives":["a partial record loses the rollback"],
+            "relations":[{"kind":"governs","to":"commit"}]}),
+        );
+    }
+    let snap = query(p, &["setup"], "");
+    query(
+        p,
+        &[
+            "map",
+            "--save",
+            "--snapshot",
+            snap["snapshot"].as_str().unwrap(),
+            "--from",
+            "-",
+        ],
+        &map.to_string(),
+    );
+    let design = json!({"focus":"alpha","changes":[
+        {"id":"alpha","at":"rules/commit.policy:1","needs":["beta"]},
+        {"id":"beta","at":"rules/commit.policy:1"}
+    ]});
+    let review = query(p, &["what-if", "--design", "-"], &design.to_string());
+    let items = review["design"]["objections"].as_array().unwrap();
+    assert_eq!(items.len(), 8);
+    assert_eq!(review["design"]["limited"], true);
+    assert!(items[..5].iter().all(|v| v["change"] == "alpha"));
+    assert!(items[5..].iter().all(|v| v["change"] == "beta"));
+    for (a, b) in items.iter().zip(&items[5..]) {
+        assert_eq!(a["decision"], b["decision"]);
+        assert_eq!(a["steps"], b["steps"]);
+    }
+}
+
+#[test]
 fn an_upstream_change_reopens_dependent_choices_even_for_an_unwritten_design() {
     let dir = tempdir().unwrap();
     let p = dir.path();

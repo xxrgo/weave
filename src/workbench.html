@@ -705,19 +705,21 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
     });
     return {
       schema: nat(r.schema), status: txt(r.status, 64), mode: txt(r.mode, 128), snapshot: txt(r.snapshot, 256),
-      context:r.context?obj(r.context):null,
+      context:r.context?obj(r.context):null,cpp:r.cpp?obj(r.cpp):null,
+      dataSites:r.cpp_data?obj(r.cpp_data):null,buildClaim:r.cpp_build?.claim?obj(r.cpp_build.claim):null,
       follow:arr(r.follow).slice(0,6).map(x=>{
         const link=obj(x);
         return {anchor:txt(link.anchor,1024),relation:txt(link.relation,80),from:normEvidence(link.from),
-          to:normEvidence(link.to),other:link.also_from?normEvidence(link.also_from):null};
+          via:arr(link.via).slice(0,10).map(normEvidence),to:normEvidence(link.to),other:link.also_from?normEvidence(link.also_from):null};
       }),
       scan:r.investigation?{metric:txt(r.investigation.metric,80),check:txt(r.investigation.check,512),
         follow:txt(r.investigation.follow_up,512),evidence:arr(r.investigation.evidence).slice(0,8).map(normEvidence)}:null,
       next: r.next_observation ? {metric: txt(r.next_observation.metric,80), check: txt(r.next_observation.check, 512), follow: txt(r.next_observation.follow_up, 512)} : null,
-      coverage: { files: nat(c.files), bytes: nat(c.bytes), skipped: nat(c.skipped), parsed: nat(c.syntax_files), text: nat(c.text_files),
+      coverage: { cpp:c.cpp?obj(c.cpp):null, files: nat(c.files), bytes: nat(c.bytes), skipped: nat(c.skipped), parsed: nat(c.syntax_files), text: nat(c.text_files),
         scope:c.scope?{parsed:nat(c.scope.intact),local:nat(c.scope.local_cpp),partial:nat(c.scope.incomplete),
           other:nat(c.scope.unparsed),docs:nat(c.scope.documents),usable:nat(c.scope.usable_functions),
-          lost:nat(c.scope.skipped_functions),omitted:nat(c.scope.omitted),entry:txt(c.scope.entry,64),
+          conditional:nat(c.scope.conditional_functions), declarations:nat(c.scope.declaration_files),
+          testFiles:nat(c.scope.test_source_files),assertionSites:nat(c.scope.assertion_sites),testDefinitions:nat(c.scope.test_definitions),lost:nat(c.scope.skipped_functions),omitted:nat(c.scope.omitted),entry:txt(c.scope.entry,64),
           next:txt(c.scope.next,400),
           stops:arr(c.scope.stops).slice(0,6).map(x=>({at:normEvidence(obj(x).at),via:obj(x).via?normEvidence(obj(x).via):null,
             reason:txt(obj(x).reason,80),next:txt(obj(x).next,400)})),
@@ -1172,7 +1174,8 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
       sep(),h('span',null,c.files===null?'Unknown scope':plural(c.files,'file')),
       h('span',{class:'wide'},'·  '+bytes(c.bytes)),h('span',{class:'wide'},'·  '+(c.parsed??'?')+' parsed'),
       h('span',{class:'narrow-hide'},'·  '+(c.text??'?')+' text index')];
-    if (c.skipped||c.reasons.length) bits.push(h('span',{class:'guard narrow-hide'},c.skipped?c.skipped+' skipped':plural(c.reasons.length,'limit')));
+    const limits=c.reasons.filter(x=>!scopeNote(x)).length;
+    if(c.skipped||limits)bits.push(h('span',{class:'guard narrow-hide'},c.skipped?c.skipped+' skipped':plural(limits,'limit')));
     $('status').replaceChildren(btn('coverage','Report coverage and snapshot',showCoverage,bits,'line'),
       spacer(),h('span',{class:'status-text line'},icon('lock',12),'Read only'),sep(),
       h('span',{class:'secondary status-text'},cap(r.mode)),btn('keys','Keyboard shortcuts',showKeys,[icon('keyboard',15),'Shortcuts'],'line shortcut-btn'));
@@ -2277,6 +2280,37 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
             .filter(([,v])=>v).map(([label,v])=>h('p',null,h('strong',null,label+' · '),v))))
       ],i===0)));
   }
+  const evidenceNotes=new Set(['limited C++ analysis','conditional C++ paths analyzed separately',
+    'C++ definitions for navigation only','C++ test references do not establish execution','C++ data and directives for navigation only']);
+  function scopeNote(x){return evidenceNotes.has(x);}
+  function coverageGroups(reasons) {
+    const missing=reasons.filter(x=>!scopeNote(x)), notes=reasons.filter(scopeNote);
+    return [
+      missing.length?h('section',{'aria-label':'Coverage limits'},h('h3',{class:'guard'},'Coverage limits'),
+        missing.map(x=>h('p',null,coverageHint(x)))):null,
+      notes.length?h('section',{'aria-label':'Evidence notes'},h('h3',null,'Evidence notes'),
+        notes.map(x=>h('p',{class:'small'},coverageHint(x)))):null];
+  }
+  function coverageHint(reason) {
+    switch (reason) {
+      case 'C++ data limit': return 'Some C++ data references were truncated. Inspect the source for additional uses.';
+      case 'C++ data and directives for navigation only': return 'Data and directives · Check scope, include order and the active build.';
+      case 'C++ test references do not establish execution': return 'Test references locate checks. Verify execution separately.';
+      case 'C++ syntax incomplete': return 'Some C++ syntax could not be read reliably. Inspect the affected source.';
+      case 'unsupported C++ declarators': return 'Some C++ signatures could not be resolved.';
+      case 'file limit':
+      case 'byte limit': return reason+' · Focus on a source with --anchor, or increase --max-files and --max-mib for this scan.';
+      case 'file size limit': return 'File size limit · A file over 4 MiB was excluded. Check it separately.';
+      case 'limited C++ analysis': return 'C++ · Local syntax and selected links. Verify macro expansion, dispatch and build flags independently.';
+      case 'conditional C++ paths analyzed separately': return 'Conditional C++ · Multiple flag settings parsed. Select a function to compare source views.';
+      case 'C++ definitions for navigation only': return 'C++ declarations and tests · Use file#name to locate a definition. Check test execution separately.';
+      case 'text only for unparsed sources': return 'Text only · Use file:line or read the source. A name match does not establish a binding.';
+      case 'some C++ functions could not be analyzed': return 'Some C++ functions could not be analyzed. Anchor the relevant file to inspect the missing lines.';
+      case 'non-UTF-8 source': return 'Non-UTF-8 source · Inspect it in its original encoding.';
+      case 'sensitive input excluded': return 'Sensitive input excluded · These files stay private.';
+      default: return reason;
+    }
+  }
   function stopsPanel(r) {
     const scope=r.coverage.scope;
     if(!scope || (!scope.stops.length && !scope.next))return null;
@@ -2285,6 +2319,68 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
       scope.stops.map((step,i)=>disclose(cap(step.reason)+' · '+loc(step.at),[
         step.via?h('p',{class:'small'},'Reached from ',h('code',null,loc(step.via))):null,
         h('p',null,step.next)],i===0)));
+  }
+  function cppProof(info) {
+    const p=obj(info), checks=arr(p.checks).slice(0,6).map(obj);
+    return h('div',{class:'small'},
+      h('p',null,txt(p.basis,64),p.deferred?' · deferred callback':'',p.guarded?' · guarded':'',
+        p.build_guard?' · build condition '+txt(p.build_guard,160)+' at L'+nat(p.guard_line):''),
+      p.receiver_declaration?h('p',null,'Receiver declared at ',h('code',null,txt(p.receiver_declaration,1024))):
+        p.receiver_line?h('p',null,'Receiver declared at L',nat(p.receiver_line)):null,
+      p.declaration?h('p',null,'Declaration ',h('code',null,txt(p.declaration,1024))):null,
+      checks.map(c=>h('p',null,c.kind==='enclosing'?'Enclosing assertion':'Following check on the same receiver',
+        ' · ',txt(c.name,84),' · L',nat(c.line),':',nat(c.column))));
+  }
+  function cppPanel(r) {
+    if(!r.cpp)return null;
+    const n=r.cpp, choices=arr(n.overloads).slice(0,16);
+    const routes=(key,label,peer)=>{
+      const list=arr(n[key]);
+      if(!list.length)return null;
+      const group=list.slice(0,32).map(obj).map(c=>disclose(
+        h('span',null,c.test?'Test source · ':'',txt(c[peer],1024),' · call L',nat(c.line),':',nat(c.column)),
+        [h('p',null,h('code',null,txt(c.from,1024)),' → ',h('code',null,txt(c.to,1024))),cppProof(c)]));
+      return disclose(label+' · '+list.length,[...group,list.length>32?h('p',{class:'small'},'See --json for the remaining sites.'):null],true);
+    };
+    return h('section',{class:'related','aria-label':'C++ navigation'},
+      h('h3',null,choices.length?'C++ overloads':'C++ source links'),
+      h('p',{class:'small'},choices.length?'Choose one source range.':'Verify build flags and dispatch. References to tests do not establish execution.'),
+      choices.map(x=>h('p',null,h('code',null,txt(x,1024)))),
+      routes('callers','Incoming','from'),routes('callees','Outgoing','to'),
+      arr(n.unresolved_sites).length?disclose('Unresolved call sites',arr(n.unresolved_sites).slice(0,64).map(obj).map(v=>
+        h('p',{class:'small'},txt(v.name,128),' at L',nat(v.line),':',nat(v.column),' · ',txt(v.reason,96)))):null,
+      Object.entries(obj(n.unresolved)).slice(0,16).map(([key,num])=>h('p',{class:'small'},'Unresolved · ',txt(key,96),' · ',nat(num))),
+      nat(n.omitted)?h('p',{class:'guard'},nat(n.omitted),' additional sites omitted.'):null);
+  }
+  function cppDataPanel(r) {
+    const d=r.dataSites,claim=r.buildClaim,sites=arr(d?.sites).slice(0,32).map(obj);
+    if(!claim&&!sites.length&&!d?.limited)return null;
+    return h('section',{class:'related','aria-label':'C++ data and build evidence'},
+      claim?h('div',null,h('h3',null,'Reported compiler evidence'),
+        h('p',null,txt(claim.compiler,64),' · ',h('code',null,txt(claim.source,512),':',nat(claim.line),':',nat(claim.column)),
+          ' → ',h('code',null,txt(claim.target,512),':',nat(claim.start),'-',nat(claim.end))),
+        h('p',{class:'small'},'External claim. Confirm the compiler, configuration and origin.'),
+        disclose('Configuration digest',[h('code',null,txt(claim.config,64))])):null,
+      sites.length?h('h3',null,'C++ data and directives'):null,
+      sites.length?h('p',{class:'small'},'Source candidates · Verify scope, directive order and the active build.'):null,
+      d?.limited?h('p',{class:'guard'},'Partial reference list. Inspect the source for other paths or uses.'):null,
+      sites.map(v=>disclose(h('span',null,cap(txt(v.kind,32).replaceAll('_',' ')),' · ',txt(v.name,128),v.test?' · test source':''),
+        [h('p',null,h('code',null,txt(v.path,512),':',nat(v.line))),
+         v.conditional?h('p',{class:'small'},'Guard L',nat(v.guard),' · ',txt(v.condition,160)):null,
+         v.preview?h('code',null,txt(v.preview,160)):null])));
+  }
+  function cppCoverage(c){
+    if(!c)return null;
+    return h('section',{'aria-label':'C++ coverage'},h('h3',null,'C++ coverage'),
+      h('dl',{class:'info'},field('Parsed files',nat(c.syntax_files)),field('Text only',nat(c.text_files)),
+        field('Definitions',nat(c.definitions)),field('Call expressions',nat(c.call_sites)),
+        nat(c.data_limited_files)?field('Data references limited',nat(c.data_limited_files)):null,
+        Object.entries(obj(c.file_kinds)).slice(0,10).map(([kind,n])=>field('Files · '+txt(kind,32),nat(n))),
+        field('Variant-aware',nat(c.variant_functions)),field('Skipped bodies',nat(c.unavailable)),
+        field('Unsupported signatures',nat(c.unsupported_declarators)),field('Partial files',nat(c.partial_files)),
+        field('Guarded definitions',nat(c.guarded_definitions)),field('Deferred call sites',nat(c.deferred_calls)),
+        field('Test files',nat(c.test_files)),field('Test-source functions',nat(c.test_definitions)),field('Assertion sites',nat(c.assertion_sites))),
+      h('p',{class:'small'},'A call expression can have no known target. Test-source functions include helpers.'));
   }
   function followPanel(r) {
     if (!r.follow.length) return null;
@@ -2296,7 +2392,7 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
         const line=btn('follow-'+i,'Copy '+edge.anchor,async()=>{
           try { await navigator.clipboard.writeText(edge.anchor); state.textContent='Copied'; }
           catch (_) { state.textContent='Select the reference to copy'; }
-        },[h('small',null,cap(edge.relation),' / ',loc(edge.from),edge.other?' + '+loc(edge.other):''),h('span',{class:'mono'},edge.anchor),state],'goal-check');
+        },[h('small',null,cap(edge.relation),' / ',loc(edge.from),edge.other?' + '+loc(edge.other):''),h('span',{class:'mono'},edge.anchor),edge.via.map(v=>h('small',null,role(v),' ',loc(v))),state],'goal-check');
         return line;
       }));
   }
@@ -2428,7 +2524,7 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
     renderInspectorTools();
     const reading=$('reading');
     if (!f) {
-      reading.replaceChildren(...[designPanel(),projectContext(rep()),coveragePanel()].filter(Boolean));
+      reading.replaceChildren(...[designPanel(),projectContext(rep()),cppDataPanel(rep()),coveragePanel()].filter(Boolean));
     } else {
       const list=[designPanel(),S.edge?edgeDetails(S.edge):null,origin(f),checkResult(f),timing(f)];
       const facets=knowledge(f);
@@ -2447,7 +2543,7 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
       if (highlightGoal) list.push(related);
       list.push(connections(f),narrative(f,active),facets);
       if (!highlightGoal) list.push(related);
-      list.push(projectContext(rep()),challengesPanel(),stopsPanel(rep()),followPanel(rep()));
+      list.push(projectContext(rep()),challengesPanel(),stopsPanel(rep()),cppDataPanel(rep()),cppPanel(rep()),followPanel(rep()));
       reading.replaceChildren(...list.filter(Boolean));
     }
     reading.scrollTop=0;
@@ -2458,19 +2554,24 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
       h('h3',null,'Report details'),
       h('dl',{class:'info'},field('Scope',label()),field('Mode',cap(r.mode)),field('Status',describe(r)),
         field('Inputs',c.files!==null?plural(c.files,'file')+' · '+bytes(c.bytes):'Unknown'),
-        field('Parsed',c.parsed),field('Text index',c.text),field('Skipped',c.skipped),field('Schema',r.schema),field('Snapshot',r.snapshot,true)),
+        field('Parsed',c.parsed),field('Text only',c.text),field('Skipped',c.skipped),field('Schema',r.schema),field('Snapshot',r.snapshot,true)),
+      cppCoverage(c.cpp),
       c.scope?h('section',{'aria-label':'Selected scope'},
         h('h3',null,'Selected scope'),
-        h('dl',{class:'info'},field('Entry',cap(c.scope.entry)),field('Parsed',c.scope.parsed),field('Local C++',c.scope.local),
+        h('dl',{class:'info'},field('Entry',cap(c.scope.entry)),field('General syntax',c.scope.parsed),field('Local C++',c.scope.local),
           field('Incomplete',c.scope.partial),field('Text only',c.scope.other),field('Documents',c.scope.docs),
-          field('Usable functions',c.scope.usable),field('Unavailable',c.scope.lost)),
+          field('Usable functions',c.scope.usable),field('Unavailable',c.scope.lost),
+          c.scope.conditional?field('Variant-aware C++',c.scope.conditional):null,
+          c.scope.declarations?field('Declaration files',c.scope.declarations):null,
+          c.scope.testFiles?field('Test sources',c.scope.testFiles):null,
+          c.scope.testDefinitions?field('Test-source definitions',c.scope.testDefinitions):null,
+          c.scope.assertionSites?field('Assertion sites',c.scope.assertionSites):null),
         c.scope.gaps.map(g=>h('p',null,g.reason,' / ',h('code',null,g.path,g.line?(':'+g.line):''),' ',g.next)),
         stopsPanel(r),
         c.scope.omitted?h('p',null,c.scope.omitted,' more gaps. Narrow the source path to inspect them.'):null):null,
       c.excluded.length?h('h3',null,'Excluded from checkout'):null,
       c.excluded.map(([k,v])=>h('p',null,k,' / ',v)),
-      c.reasons.length?h('h3',{class:'guard'},'Coverage limits'):null,
-      c.reasons.map(x=>h('p',null,x)),
+      coverageGroups(c.reasons),
       r.schema!==1?h('p',{class:'guard'},'Unexpected report version. Some data may be missing.'):null,
       r.droppedFindings?h('p',null,plural(r.droppedFindings,'finding')+' omitted.'):null,
       h('p',{class:'small'},'This page contains a read-only snapshot. Source locations refer to the captured revision.'));
@@ -2489,8 +2590,8 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
     const n=r.next;
     return h('section',{class:'scroll quiet'},h('h1',null,describe(r)),
       h('p',null,'No finding in '+(r.coverage.files!==null?plural(r.coverage.files,'file'):'this scan')+'.'),
-      r.coverage.reasons.map(x=>h('p',{class:'guard'},x)),
-      challengesPanel(),experimentPanel(r),followPanel(r),
+      coverageGroups(r.coverage.reasons),
+      challengesPanel(),experimentPanel(r),cppDataPanel(r),cppPanel(r),followPanel(r),
       n?[h('h2',null,'Missing observation',n.metric?' · '+n.metric.replace(/_/g,' '):''),h('p',null,n.check),h('p',null,n.follow)]:r.scan?null:
         h('p',null,'Look up the operation in the project. Use a verified file, symbol or diagnostic with ',h('code',null,'weave ask --anchor'),' to narrow the question.'));
   }
@@ -2636,12 +2737,12 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
     const rows=(v,n)=>arr(v).slice(0,n).map(obj);
     const text=(v,n=128)=>arr(v).slice(0,n).map(x=>clean(x));
     const summary=obj(data.summary), coverage=obj(data.coverage);
-    const items=rows(data.areas,4000), links=rows(data.links,8192);
+    const items=rows(data.areas,12000), links=rows(data.links,65536);
     const declarations=new Map(rows(data.contracts,2048).map(v=>[clean(v.id),v]));
     const histories=new Map(rows(data.goals,128).map(v=>[clean(v.record_id),v]));
     const parts=new Map(items.map(v=>[clean(v.id),v]));
     const groups=items.map(a=>{
-      const files=rows(a.files,3000), facts=text(a.contracts,2048).map(id=>declarations.get(id)).filter(Boolean);
+      const files=rows(a.files,12000), facts=text(a.contracts,2048).map(id=>declarations.get(id)).filter(Boolean);
       const id=clean(a.id), stale=facts.some(c=>num(c.changed)+num(c.missing)>0)||num(a.changed)>0||num(a.pending)>0;
       return {a,files,facts,id,stale,gap:!!a.next||!files.length||stale,
         search:[id,clean(a.purpose),...files.map(x=>clean(x.path)),...facts.map(x=>clean(x.id))].join('\n').toLowerCase()};
@@ -2773,7 +2874,9 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
       resize.disconnect();redraw=null;
       if(!current){stage.replaceChildren(h('h2',null,'Project map'),note(data.gaps?'No further review targets in this selection.':'No areas in this selection.'));side.replaceChildren(coverageView());return;}
       const {id,files,facts,a}=current;
-      const related=links.filter(l=>l.to_area===id||l.from_area===id);
+      const fileNames=new Set(files.map(f=>f.path));
+      const related=links.filter(l=>l.to_area===id||l.from_area===id||
+        arr(l.via).some(step=>fileNames.has(obj(step).path)));
       const calls=related.filter(l=>l.kind!=='test').sort((l,r)=>+r.restricted-+l.restricted ||
           +(l.from_area===l.to_area)-+(r.from_area===r.to_area));
       const refs=new Map();
@@ -2791,22 +2894,28 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
       const content=h('div',{class:'pm-content'});
       stage.replaceChildren(bar(h('h2',null,name(id)),spacer(),h('span',{class:'small'},a.basis==='reported'?'Reported area':'Path group')),
           a.purpose?h('p',{class:'description'},clean(a.purpose)):note('Grouped by file location. Responsibility has not been supplied.'),
-          diagram(id,related,current),tabs,content);
+          diagram(id,related.filter(l=>l.to_area===id||l.from_area===id),current),tabs,content);
       const row=(label,tail,cls='')=>h('span',{class:'pm-row'},h('span',{class:'ell',title:label},label),h('span',{class:'tail '+cls},tail));
       const check=(label,value)=>value?h('p',null,h('strong',null,label+'  '),clean(value)):null;
       const showPath=edge=>{
         const src=clean(edge.from),dest=clean(edge.to),to=clean(edge.to_area),from=clean(edge.from_area);
         const other=to===id?from:to;
-        const title=src.split('#').pop()+' → '+dest.split('#').pop();
+        const native=edge.cpp?obj(edge.cpp):null;
+        const title=native?clean(native.caller)+' → '+clean(native.callee):src.split('#').pop()+' → '+dest.split('#').pop();
         return disclose(row(title,edge.restricted?'Check restriction':'L'+num(edge.line),edge.restricted?'guard':''),[
-          check('At',src+' · line '+num(edge.line)),check('To',dest),
+          check('At',src+' · line '+num(edge.line)+(native?':'+num(native.column):'')),check('To',dest),
+          arr(edge.via).slice(0,10).map(normEvidence).map(v=>h('p',{class:'small'},role(v),' ',loc(v))),
+          native?cppProof(native):null,
           small(edge.kind==='test'?'A test references this operation. No execution result is implied.':'Check that the active build uses this binding.'),
           edge.restricted?check('Review',from+' reports a dependency restriction on '+to+'.'):null,
           other!==id&&parts.has(other)?btn('path-'+other,'Go to '+other,()=>go(other),[icon('next'),name(other)],'action'):null]);
       };
       const detail=(x,k)=>{
         if(k==='Files')return disclose(row(clean(x.path),status(x.review),x.review==='changed'?'changed':''),[
-          small(cap(clean(x.basis,28))+' · '+plural(num(x.functions),'function')+' · '+plural(num(x.tests),'test function')),
+          small(cap(clean(x.basis,28))+' · '+plural(num(x.functions),'function')+' · '+plural(num(x.calls),'call')+' · '+plural(num(x.tests),'test-source function')),
+          num(x.assertions)?small(plural(num(x.assertions),'assertion site')):null,
+          num(x.conditional)?small(plural(num(x.conditional),'variant-aware function')):null,
+          num(x.unavailable)?small(plural(num(x.unavailable),'unavailable body')):null,
           code(clean(x.anchor))]);
         if(k==='Paths'&&x.declared){
           const other=x.from===id?x.to:x.from;
@@ -2877,6 +2986,8 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
       const stops=Object.entries(obj(data.unresolved));
       return h('section',null,h('h3',null,'Project coverage'),
         small(num(coverage.syntax_files)+' parsed · '+num(coverage.text_files)+' text only · '+num(coverage.skipped)+' skipped'),
+        coverage.cpp?cppCoverage(obj(coverage.cpp)):null,
+        arr(data.links).length>links.length?small('Some links are omitted in this view. Use the JSON export.'):null,
         small(num(summary.assigned_files)+' files with declared ownership · '+num(summary.contracts)+' contracts'),
         [['Source',summary.code_bindings],['Test',summary.test_bindings]].map(([label,meta])=>{
           const b=obj(meta);
@@ -2889,7 +3000,7 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
         num(summary.missing)?small(num(summary.missing)+' previously reviewed paths unavailable'):null,
         num(summary.unmatched_selectors)?small(num(summary.unmatched_selectors)+' unmatched ownership selectors'):null,
         num(summary.unbound_scopes)?small(num(summary.unbound_scopes)+' scopes outside this map'):null,
-        reasons.map(reason=>h('p',{class:'guard'},reason)),
+        coverageGroups(reasons),
         excluded.map(([k,v])=>small(clean(k)+' · '+num(v))),
         stops.length?disclose('Unresolved calls',[
           small('Includes library and runtime calls without a matching local definition.'),

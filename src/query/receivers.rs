@@ -1,6 +1,7 @@
 //! Join a reported member call to the supplied target. The caller owns
 //! the runtime observation. An annotation alone is not a dispatch edge.
 use super::{Edge, Graph, Site, experiment::label, overrides, routes};
+use crate::facts::Pack;
 use crate::model::Evidence;
 
 pub(super) fn reported(
@@ -9,8 +10,8 @@ pub(super) fn reported(
     target: Site,
     line: u32,
 ) -> Option<(Edge, Vec<Evidence>)> {
-    if g.family(caller) != 1
-        || g.family(target) != 1
+    if g.pack(caller) != Pack::Python
+        || g.pack(target) != Pack::Python
         || !routes::eligible(g, caller)
         || !routes::eligible(g, target)
     {

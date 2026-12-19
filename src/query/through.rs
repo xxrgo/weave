@@ -2,6 +2,7 @@
 use super::{
     Edge, Finding, Graph, Site, Task, compact, identifier_present, probe, repetition, reuse,
 };
+use crate::facts::Pack;
 use crate::model::MAX_EVIDENCE;
 use std::collections::VecDeque;
 
@@ -18,7 +19,7 @@ pub(super) fn eligible(g: &Graph<'_>, s: Site) -> bool {
     let f = g.function(s);
     let doc = g.doc(s);
     !doc.entry.syntax.incomplete
-        && !doc.path.ends_with(".pyi")
+        && !doc.declarations_only
         && !g.test_only(s)
         && !f.name.starts_with("test_")
         && f.name.chars().count() <= 72
@@ -125,11 +126,7 @@ fn local_binding(g: &Graph<'_>, edge: Edge, dest: Site) -> bool {
     if edge.owner.file == dest.file {
         return imported == 0;
     }
-    if imported != 1 {
-        return false;
-    }
-    !matches!(ext, "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx")
-        || target.line(g.function(dest).start).starts_with("export ")
+    imported == 1
 }
 
 fn unshadowed(g: &Graph<'_>, edge: Edge, name: &str) -> bool {
@@ -139,6 +136,11 @@ fn unshadowed(g: &Graph<'_>, edge: Edge, name: &str) -> bool {
 }
 
 pub(super) fn bound(g: &Graph<'_>, edge: Edge, dest: Site) -> bool {
+    // These packs expose actual parameter and ownership facts. Parsing the
+    // declaration line here would lose multiline signatures and typed methods.
+    if matches!(g.pack(edge.owner), Pack::JavaScript | Pack::CSharp) {
+        return super::routes::resolve(g, edge) == Ok(dest);
+    }
     let call = g.call(edge);
     !call.deferred
         && call.args.len() < 8
@@ -198,7 +200,7 @@ pub(super) fn delegates(g: &Graph<'_>, edge: Edge) -> bool {
     (prefix.is_empty() || prefix.ends_with(['{', ':']))
         && end(doc.range(c.line + 1, f.end))
         && after.split_once(';').is_none_or(|(_, tail)| end(tail))
-        && (f.calls.len() == 1 || (g.family(edge.owner) == 0 && !after.contains(';')))
+        && (f.calls.len() == 1 || (g.pack(edge.owner) == Pack::Rust && !after.contains(';')))
 }
 
 pub(super) fn cyclic(g: &Graph<'_>, site: Site, path: &[Edge]) -> bool {
@@ -209,7 +211,7 @@ pub(super) fn cyclic(g: &Graph<'_>, site: Site, path: &[Edge]) -> bool {
             return false;
         }
         if c.qualified
-            && g.family(site) == 0
+            && g.pack(site) == Pack::Rust
             && let Ok(dest) = super::routes::resolve(g, Edge { owner: site, index })
             && dest != site
             && path.iter().all(|e| e.owner != dest)
@@ -218,7 +220,7 @@ pub(super) fn cyclic(g: &Graph<'_>, site: Site, path: &[Edge]) -> bool {
         }
         // A wrapper can use the same exported spelling as an explicitly
         // imported module. Keep actual self calls and ambiguous roots blocked.
-        if g.family(site) == 1
+        if g.pack(site) == Pack::Python
             && let Some(receiver) = &c.receiver
         {
             let doc = g.doc(site);
@@ -271,10 +273,12 @@ fn external_probe(g: &Graph<'_>, edge: Edge) -> bool {
     if g.definitions.contains_key(call.name.as_str()) {
         return false;
     }
-    let name = match (g.family(edge.owner), call.receiver.as_deref()) {
+    let name = match (g.pack(edge.owner), call.receiver.as_deref()) {
         (_, None) => &call.name,
-        (2, Some("Array")) if call.name == "from" => "Array",
-        (0, Some(_)) => return matches!(call.name.as_str(), "collect" | "to_vec" | "read_to_end"),
+        (Pack::JavaScript, Some("Array")) if call.name == "from" => "Array",
+        (Pack::Rust, Some(_)) => {
+            return matches!(call.name.as_str(), "collect" | "to_vec" | "read_to_end");
+        }
         _ => return false,
     };
     unshadowed(g, edge, name)

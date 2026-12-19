@@ -1,14 +1,10 @@
 //! A changed evidence set is never an acceptance signal.
+mod support;
 use serde_json::Value;
-use std::{
-    fs,
-    io::Write,
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{fs, io::Write, path::Path, process::Stdio};
 use tempfile::tempdir;
 fn call(p: &Path, args: &[&str], body: &str) -> std::process::Output {
-    let mut q = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let mut q = support::authorized()
         .args(args)
         .current_dir(p)
         .env("PATH", "")
@@ -449,7 +445,7 @@ fn a_watch_refuses_ambiguous_or_deferred_paths_without_writing_anything() {
             format!("from policy import order\ndef entry(xs): {bad}\n"),
         )
         .unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_weave"))
+        let output = support::authorized()
             .current_dir(p)
             .env("PATH", "")
             .args([

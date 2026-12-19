@@ -1,4 +1,5 @@
 //! Exercise the same serialized evidence through files and real loopback HTTP.
+mod support;
 use serde_json::Value;
 use std::{
     fs,
@@ -42,7 +43,7 @@ fn even_explicit_report_prose_cannot_close_the_embedded_data_element() {
     let temp = tempdir().unwrap();
     fs::write(temp.path().join("map.wisp"), "use stored key").unwrap();
     let run = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_weave"))
+        let out = support::authorized()
             .current_dir(temp.path())
             .args(args)
             .output()
