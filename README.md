@@ -2,11 +2,37 @@
 
 Weave is a local command-line tool for exploring simpler designs and finding what a change could break. Give it a file, function or line from a trace. It compares callers, points to existing implementations and suggests a test that could rule out your change.
 
-Can a shipping manifest reuse the first two values from a helper and ignore the third? In the bundled example, that shortcut leaves all 728 label lists correct and gets 348 manifests wrong. Weave shows where two callers test the third value and what each does next. A separate check shows that using an earlier calculation works for both.
-
 You or your coding agent decide what matters. A scan needs no model, account, network, project setup or background service. Weave reads source without running it.
 
+## Install with your agent
+
+Open **your project** in Codex or Claude Code. Paste this once in a chat that can download files and run commands. Already using Weave? [Update your installation](#upgrade-a-prepared-project).
+
+```text
+Install Weave in this project from https://github.com/xxrgo/weave
+Follow "Get the CLI" in that README to verify a download or build
+from source. From my project root, use that executable to read
+`guide init` and run `setup --instructions --local-cli`. Preserve
+local edits and stop on conflicts. Run `status` with the installed
+copy in .weave. If there's code, use it to run `scan --stateless`
+with `--path` on one source file. Report what changed. Don't commit,
+enable hooks or change memory permissions.
+```
+
+This adds a local index, a project copy of Weave, skills and a short note in your project instructions. Start a fresh chat in the same project and ask your next coding question as usual.
+
+### Get the CLI
+
+Keep the downloads and build outside the project you want to set up.
+
+- **Windows x64.** Look in [GitHub Releases](https://github.com/xxrgo/weave/releases) for the exact ZIP named in the [release record](https://github.com/xxrgo/weave/blob/main/releases/49-r1-p2.md). Check the ZIP's SHA-256 against that record before extracting it, then check `weave.exe` against the same record before running it. Stop on a mismatch. The bundle is unsigned.
+- **Other platforms or no matching ZIP.** Clone [xxrgo/weave](https://github.com/xxrgo/weave) and verify the checkout's origin and commit against the repository's `main` branch. In that checkout, run `cargo build --release --locked` with [the required toolchain](#build-from-source). Use the resulting `target/release/weave` or `target\release\weave.exe`.
+
+Return to your own project root for setup. Use the full path to the executable you just verified or built.
+
 ## Quick start
+
+Can a shipping manifest reuse the first two values from a helper and ignore the third? In the bundled example, that shortcut leaves all 728 label lists correct and gets 348 manifests wrong. Weave shows where two callers test the third value and what each does next. A separate check shows that using an earlier calculation works for both.
 
 From the extracted Windows bundle, run this in PowerShell.
 
@@ -64,9 +90,7 @@ The same command checks a customer order. An invoice already sends sorted, disti
 
 ## Ask an existing agent to set it up
 
-> Set up Weave for this project.
-
-With permission for local instructions and indexing, use `weave setup --instructions`. This keeps project scans, history and skills together. Add `--local-cli` with approval if the command would otherwise be unavailable later. For guidance alone, `weave teach` installs the same project instructions and skills without preparing an index or configuring a hook. A trusted binary can still run a stateless scan. Use full setup later for the index. Memory requires a separate owner decision.
+The [install prompt](#install-with-your-agent) keeps a private copy of the executable so future chats can use it without a global installation. If Weave is already on your path, `weave setup --instructions` installs the skills and project instructions and prepares the index without copying the executable. For guidance alone, `weave teach` installs the same project instructions and skills without preparing an index or configuring a hook. Memory requires a separate owner decision.
 
 ### On the next ordinary request
 
