@@ -12,13 +12,14 @@ use std::{
 const TEMPLATE: &str = include_str!("workbench.html");
 
 pub fn render(reports: &[(&str, &Report)]) -> Result<String> {
-    with_challenges(reports, &[], None)
+    with_challenges(reports, &[], None, ())
 }
 
 pub fn with_challenges(
     reports: &[(&str, &Report)],
     challenges: &[crate::model::Challenge],
     replay_experiment: Option<&str>,
+    design: impl serde::Serialize,
 ) -> Result<String> {
     let reports = reports
         .iter()
@@ -28,6 +29,7 @@ pub fn with_challenges(
         "reports": reports,
         "challenges": challenges,
         "replay_experiment": replay_experiment,
+        "design": design,
     });
     embed(&data)
 }

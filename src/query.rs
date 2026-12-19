@@ -4,12 +4,14 @@ mod avoid;
 mod boundary;
 #[cfg(test)]
 mod cases;
+mod choices;
 mod conditions;
 mod consumers;
 mod continuation;
 mod coverage;
 mod cpp;
 pub(crate) mod demand;
+pub(crate) mod design;
 pub(crate) mod dispatch;
 mod effects;
 mod entry;

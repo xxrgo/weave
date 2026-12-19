@@ -26,7 +26,7 @@ For a bundle intended for other people, `--portable` rebuilds offline with path 
 
 ## Evidence from this build
 
-Windows x86-64, Rust 1.96.0 and Python 3.13.1. The functional suite passed 553 Rust tests and seven separate example checks. The browser check passed in headless Chromium 134.0.6998.35, WebKit 18.4 and Firefox 135.0. Tests cover the following journeys.
+Windows x86-64, Rust 1.96.0 and Python 3.13.1. The functional suite passed 626 Rust tests and seven separate example checks. The browser check passed in headless Chromium 134.0.6998.35, WebKit 18.4 and Firefox 135.0. Tests cover the following journeys.
 
 | Journey | What was checked |
 | --- | --- |
@@ -102,13 +102,21 @@ The third example starts with three entry points sharing one default. It saves i
 
 The fourth example starts at a caller and finds an existing index by code alongside a misleading index by zone. The caller needs the first matching object. Both a direct substitution and a version that reverses the input to the index remove the repeated search question. A separate oracle checks ordering and object identity across all 1,093 sequences of length zero through six over three codes. Direct substitution fails 1,077 cases. Reversing the plain list preserves first-match order on every case. When the index changes to omit inactive ports, 1,092 cases fail. The rescan removes that alternative and keeps the caller's recorded requirement. The experiment assumes reversible lists and hashable string keys.
 
-The fifth example starts at a recovery screen and follows three imports into a journal. A same-named function in another subsystem is an intentional distraction. A prepared scan recovers a retained decision about pending writes. Redirecting an import drops that decision. Changing the journal reopens it. Both replacement functions are independently evaluated on all 1,093 sequences of up to six events drawn from two committed values and one pending value. Returning the final row fails 364 times. Walking backward to the last committed row matches every original result. The example assumes reversible event sequences and makes no runtime speed claim.
+The fifth example starts at a recovery screen and follows three imports into a journal. A same-named function in another subsystem is an intentional distraction. A prepared scan recovers a retained decision about pending writes. Redirecting an import drops that decision. Changing the journal reopens it. The check compares the public operation against an independent expectation on all 1,093 sequences of up to six events drawn from two committed values and one pending value. Returning the final row fails 364 times. Walking backward succeeds on all tuples, fails all the one-shot iterators and overlooks a malformed earlier row. A forward pass with one retained value accepts both representations and preserves the tested errors.
 
 The sixth example loads a mode-dependent scheduling rule as temporary input, then saves it on an isolated checkout. A same-named unrelated function never receives the rule. A proposed edit to the test changes its reference only in the proposal. Applying the delay to all requests breaks three manual requests. Preserving the difference between automatic and manual requests passes all twelve cases.
 
 The seventh example starts from zero findings. A display label collapses null and blank into one value. The harness checks the JSON round trip and the existing display separately across six cases. Exporting the label fails the first requirement. Changing the shared conversion fails the second. Exporting before the conversion preserves both. A same-named function in another module never supports the comparison. The CLI tests in `tests/experiment.rs` cover source selection and abstention. The browser check compares the question, test and cited locations with JSON, including after a proposed change.
 
 `cargo test --locked --test map_import --test map_resolution --test eligibility` exercises both AEL projections, missing ownership fields, inherited restrictions, wildcard membership, overlap, configuration conditions, numeric units, file and component bindings, legacy migration, counterexamples to counter detection and disambiguated Rust references. The Workbench tests include a long area list, a second page of contracts, conditional rules, purposes, restricted dependencies and errors.
+
+## Testing a complete design
+
+`tools/check_discovery.py` runs eight combinations of a producer, validator and publisher, including every partial change. An independent oracle checks the answer, failure, visible output and a retry on the same sink. Among 728 inputs per combination, an iterator alone failed all 728 including the retry. Adding incremental validation still left 665 errors. Delaying publication fixed those errors. Rejecting the first bad reading immediately would hide 301 later input failures. The script also measures peak traced Python allocations on 100,000 readings for the original, both changed readers, and the full change. The workload uses integer totals and an in-memory sink. This demonstrates a conditional rejection in a controlled example. It cannot establish how often an agent finds a better design.
+
+`cargo test --locked --test conditional_design --test future_design --test decision_routes --test rechecks` covers joint proposals, independently selected roots, scope, ambiguity, reported decisions, changed bindings, saved checks and erasure. The tests follow one declaration across 13 steps in both directions, check a secondary reader and test, and exercise a main project with 64 small linked roots and edits. They reject stale observations after a linked edit and check restoration. The unit tests compare routes and follow-up combinations with exhaustive enumeration on small inputs, a 128-change cycle and deliberately incomplete wide searches.
+
+The same suite checks Python, Rust and TypeScript callers that compute an input the next operation never mentions again. Reassignment, dynamic reads, ambiguous targets, changed arguments and zero observed calls are counterexamples. A hit is a reason to vary the input and inspect the next reader. It cannot establish that the calculation is disposable.
 
 ## Work per investigation
 

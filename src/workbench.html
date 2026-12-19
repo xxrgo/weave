@@ -752,7 +752,7 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
         retry:txt(obj(y).revisit,240),changed:arr(obj(y).changed).slice(0,3).map(normEvidence).filter(Boolean)
       }))
     }));
-    return out.length ? { reports: out, challenges, replay:txt(obj(data).replay_experiment,256) } : { error: 'shape' };
+    return out.length ? { reports: out, challenges, design:obj(data).design, replay:txt(obj(data).replay_experiment,256) } : { error: 'shape' };
   }
 
   /* ---------- safe DOM builders (no innerHTML, no URL attributes) ---------- */
@@ -979,6 +979,9 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
   }
   function title(f) {
     if(f.recheck){
+      if(f.recheck.state==='historical')return 'Recheck the full outcome';
+      if(f.recheck.state==='baseline')return 'Baseline check only';
+      if(f.recheck.state==='prior')return 'Earlier observation only';
       if(f.recheck.state==='unresolved')return 'Check input unavailable';
       if(f.recheck.state==='changed')return 'Changed since check';
       return f.recheck.result==='passed'?'Reported pass':'Reported failure';
@@ -2238,6 +2241,9 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
     const c=f.recheck;
     if(!c)return null;
     const state=c.state==='current'?'Cited inputs match this check.':
+        c.state==='historical'?'This historical pass covers only the cited check. Recheck the complete outcome.':
+        c.state==='baseline'?'This observation belongs to the baseline. Replay the check on the proposal.':
+        c.state==='prior'?'An earlier observation matches the selected inputs. Replay the check on the proposal.':
         c.state==='changed'?'Inputs changed after this check. Repeat it before relying on the result.':
         'Some check inputs are unavailable. Resolve them before relying on the result.';
     return h('section',{class:'related','aria-label':'Latest reported check'},
@@ -2300,7 +2306,7 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
       arr(d.when).slice(0,16).map(v=>h('p',{class:'guard'},h('strong',null,'When '),
         h('code',null,txt(obj(v).config,185)),' is ',arr(obj(v).any_of).slice(0,64).map(x=>txt(x,96)).join(' or '))),
       h('p',null,txt(d.statement,520)),
-      d.description?h('p',{class:'small'},txt(d.description,520)):null,
+      d.description?h('p',{class:'small'},txt(d.description,8192)):null,
       arr(d.bounds).slice(0,16).map(v=>h('p',null,h('code',null,txt(obj(v).measure,185),' ',txt(obj(v).op,4),' ',txt(obj(v).limit,45),' ',txt(obj(v).unit,80)))),
       arr(d.pre).slice(0,128).map(v=>h('p',null,h('strong',null,'Before  '),txt(v,520))),
       arr(d.post).slice(0,128).map(v=>h('p',null,h('strong',null,'After  '),txt(v,520))),
@@ -2310,6 +2316,27 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
   function declaredPurpose(data,key){
     const purposes=obj(obj(data).purposes);
     return has(purposes,key)?h('p',{class:'small'},txt(purposes[key],520)):null;
+  }
+  function decisionPanel(q,change){
+    const points=arr(q.steps).slice(0,257).concat(q.peer?[q.peer]:[]);
+    const row=(point,peer=q.peer)=>{
+      const step=obj(point);
+      return h('p',{class:'small'},point===peer?'Other user · ':'Declared · ',
+        txt(step.id,190),' · ',txt(step.relation,88),' · ',txt(step.state,26),
+        step.conditional?' · check conditions':'',
+        step.at?h('code',null,' · ',txt(step.at,640)):null,
+        step.test?h('code',null,' · test ',txt(step.test,640)):null);
+    };
+    return disclose('Revisit · '+(change?txt(change,64)+' · ':'')+txt(q.decision,190),[
+      declaredTerms({statement:'Reported alternative · '+txt(q.alternative,490),when:q.when,bounds:q.bounds}),
+      h('p',null,'Would the objection still hold if a dependency changed? Preserve the guarantee and test other readers.'),
+      points.length>7?[points.slice(0,3).map(v=>row(v)),
+          disclose('Inspect '+(points.length-5)+' intervening links',points.slice(3,-2).map(v=>row(v))),
+          points.slice(-2).map(v=>row(v))]:points.map(v=>row(v)),
+      q.other?disclose('Also verify',arr(q.other.steps).slice(0,257)
+        .concat(q.other.peer?[q.other.peer]:[]).map(v=>row(v,q.other.peer)),true):null,
+      q.limited?h('p',{class:'small'},'Showing a selection. Check the full decision in the map.'):null
+    ],!change);
   }
   function projectContext(r) {
     const c=r.context;
@@ -2336,6 +2363,7 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
       arr(a.forbids).slice(0,16).map(v=>{const id=txt(v,98),parent=obj(a.inherited);return h('p',{class:'guard'},'Restricted dependency · ',id,has(parent,id)?' · inherited from '+txt(parent[id],96):'',has(reason,id)?' · '+txt(reason[id],520):'');}),
       arr(a.rules).slice(0,16).map(v=>disclose(txt(obj(v).entity,190),declaredTerms(v))),
       arr(c.contracts).slice(0,3).map(detail),
+      c.reconsider?decisionPanel(obj(c.reconsider)):null,
       arr(c.routes).slice(0,3).map(v=>{
         const path=obj(v),target=obj(path.area);
         return disclose(cap(txt(path.direction,30))+' · '+txt(target.id,480),[
@@ -2352,14 +2380,57 @@ dialog button.result { display:flex; align-items:center; padding:8px 14px; width
       c.revision?h('p',{class:'small'},'Reported map · ',txt(c.revision,30)):null
     );
   }
+  function designPanel() {
+    if (!DATA.design) return null;
+    const d=obj(DATA.design);
+    const names=xs=>arr(xs).slice(0,128).map(n=>txt(n,64)).join(', ');
+    const needs=xs=>arr(xs).map(g=>arr(g).map(v=>txt(v,64)).join(' or ')).join(' + ');
+    return h('section',{class:'related','aria-label':'Proposed changes'},
+      h('h3',null,'Proposed · ',txt(d.focus,64)),
+      h('p',{class:'small'},'Untested. Dependencies were supplied for this comparison.'),
+      d.limited?h('p',{class:'guard'},d.search_limited?'Some choices remain unexplored. Use include to keep a route and test another change.':'Partial source or map coverage.'):null,
+      Object.entries(obj(d.coverage)).slice(0,129).map(([name,root])=>
+        ['current','proposed'].map(phase=>{
+          const reasons=arr(obj(obj(root)[phase]).reasons).slice(0,64);
+          if(!reasons.length)return null;
+          return h('p',{class:'guard'},txt(name,64),' · ',phase,' · ',reasons.map(r=>txt(r,512)).join(', '));
+        })),
+      arr(d.changed_projects).length?h('p',{class:'changed'},'Changed projects · ',names(d.changed_projects)):null,
+      arr(d.unresolved).length?h('p',{class:'changed'},'Missing evidence · ',names(d.unresolved)):null,
+      arr(d.routes).slice(0,8).map((r,i)=>disclose('Test together · '+names(obj(r).together),[
+        arr(obj(r).cycles).map(g=>h('p',null,'Cycle · ',names(g))),
+        arr(obj(r).closed).map(x=>h('p',{class:'guard'},'Closed here · ',txt(obj(x).id,64),
+          obj(x).reason==='incompatible_requirements'?' · requirements conflict across ':' needs an available provider from ',names(obj(x).blocked_by))),
+        arr(obj(r).also).map(x=>h('p',null,'Revisit ',txt(obj(x).id,64),' via ',names(obj(x).via),
+          obj(x).add?(arr(obj(x).add).length>1?' · try adding '+names(obj(x).add):''):
+            ' · unresolved combination · needs '+needs(obj(x).needs)))
+      ],i===0)),
+      arr(d.objections).slice(0,8).map(v=>decisionPanel(obj(v),obj(v).change)),
+      arr(d.blocked).map(b=>h('p',{class:'guard'},txt(obj(b).id,64),
+        obj(b).conflicts_with?' conflicts with '+txt(obj(b).conflicts_with,64):' is fixed')),
+      h('p',null,txt(d.check,512)),
+      disclose('Inspect changes',arr(d.changes).slice(0,128).map(v=>{
+        const x=obj(v),ref=(e,role)=>e?h('p',null,role,' · ',h('code',null,loc(normEvidence(e)))):null;
+        return disclose(txt(x.id,64)+' · '+txt(x.state,32),[
+          h('p',null,txt(x.project,64)),ref(x.at,'Current'),ref(x.proposed,'Proposed'),ref(x.test,'Replay'),
+          x.test_state&&x.test_state!=='located'?h('p',{class:'guard'},'Check · ',txt(x.test_state,32),'. Compare the procedures separately.'):null,
+          ref(x.proposed_test,'Proposed check'),
+          x.test_binding?[ref(x.test_binding.call,'Check call'),ref(x.test_binding.before,'Original target'),ref(x.test_binding.after,'Proposed target')]:null,
+          arr(x.needs).length?h('p',null,'Needs · ',needs(x.needs)):null,
+          arr(x.callers).map(e=>ref(e,'Caller')),arr(x.proposed_callers).map(e=>ref(e,'Proposed caller')),
+          arr(x.revisit).map(id=>h('code',null,'weave ask --anchor '+txt(id,32)))
+        ]);
+      })),
+      h('p',{class:'mono small'},'Comparison · ',txt(d.trial,64)));
+  }
   function renderInspector() {
     const f=finding();
     renderInspectorTools();
     const reading=$('reading');
     if (!f) {
-      reading.replaceChildren(...[projectContext(rep()),coveragePanel()].filter(Boolean));
+      reading.replaceChildren(...[designPanel(),projectContext(rep()),coveragePanel()].filter(Boolean));
     } else {
-      const list=[S.edge?edgeDetails(S.edge):null,origin(f),checkResult(f),timing(f)];
+      const list=[designPanel(),S.edge?edgeDetails(S.edge):null,origin(f),checkResult(f),timing(f)];
       const facets=knowledge(f);
       let active;
       if (facets && S.goal<0) {

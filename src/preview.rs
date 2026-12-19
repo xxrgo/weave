@@ -2,6 +2,7 @@
 //! writes or branch updates. Both answers use the same selected observations.
 use crate::{
     model::{Challenge, Coverage, Obligation, Report, SCHEMA},
+    query::design,
     records,
     snapshot::{Cache, Snapshot},
     store::Project,
@@ -13,6 +14,7 @@ use clap::Args;
 use serde::Serialize;
 use std::{
     borrow::Cow,
+    collections::BTreeMap,
     io::{self, IsTerminal, Read},
     path::{Path, PathBuf},
 };
@@ -30,12 +32,21 @@ pub struct Request {
     /// The same question to ask of both snapshots. Optional with --anchor.
     #[arg(default_value = "")]
     task: String,
-    /// Existing, eligible project-relative source path.
+    /// Existing source path or NAME:path with --also. Repeat for a composition.
+    #[arg(long, required_unless_present = "design")]
+    replace: Vec<String>,
+    /// Replacement file for each --replace, in order. One edit can use stdin.
     #[arg(long)]
-    replace: String,
-    /// Read replacement bytes from this explicit file instead of stdin.
-    #[arg(long)]
-    with: Option<PathBuf>,
+    with: Vec<PathBuf>,
+    /// Inspect proposed changes, prerequisites and affected callers. JSON file or - for stdin.
+    #[arg(long, value_name = "FILE", conflicts_with = "task")]
+    design: Option<PathBuf>,
+    /// Explore another change in the same design.
+    #[arg(long, requires = "design", value_name = "ID")]
+    focus: Option<String>,
+    /// Admit a separate project for this query only. No saved state is read there.
+    #[arg(long, requires = "design", value_name = "NAME=DIR")]
+    also: Vec<String>,
     #[arg(long)]
     anchor: Option<String>,
     #[arg(long)]
@@ -48,14 +59,244 @@ pub struct Request {
 pub struct Comparison {
     schema: u8,
     pub path: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
     pub before: Report,
+    #[serde(skip_serializing_if = "unwritten")]
     pub after: Report,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub design: Option<crate::query::design::Design>,
     pub withdrawn: Vec<String>,
     pub added: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub challenges: Vec<Challenge>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub replay_experiment: Option<ExperimentReplay>,
+}
+fn unwritten(report: &Report) -> bool {
+    report.mode == "unwritten"
+}
+
+pub(crate) fn print_design(out: &mut impl io::Write, d: &design::Design) -> io::Result<()> {
+    use crate::model::compact;
+    let list = |v: &[String]| compact(&v.join(", "), 164);
+    let needs = |groups: &[Vec<String>]| {
+        compact(
+            &groups
+                .iter()
+                .map(|g| g.join(" or "))
+                .collect::<Vec<_>>()
+                .join(" + "),
+            144,
+        )
+    };
+    writeln!(
+        out,
+        "Proposed · {} · untested · {}",
+        d.focus,
+        &d.trial[..12]
+    )?;
+    if d.limited {
+        writeln!(
+            out,
+            "  Partial evidence. Check coverage before ruling anything out."
+        )?;
+        if d.search_limited {
+            writeln!(
+                out,
+                "    Some choices remain unexplored. Use include to keep a route and test another change."
+            )?;
+        }
+        for (name, scope) in &d.coverage {
+            for (side, coverage) in [("current", &scope.current), ("proposed", &scope.proposed)] {
+                if !coverage.reasons.is_empty()
+                    && (side == "current" || scope.current.reasons != scope.proposed.reasons)
+                {
+                    writeln!(out, "    {name} · {side}  {}", list(&coverage.reasons))?;
+                }
+            }
+        }
+    }
+    if !d.changed_projects.is_empty() {
+        writeln!(
+            out,
+            "  Changed projects  {} · refresh the design and recheck compatibility",
+            list(&d.changed_projects)
+        )?;
+    }
+    if !d.unresolved.is_empty() {
+        writeln!(out, "  Missing evidence  {}", list(&d.unresolved))?;
+    }
+    if d.snapshots.len() > 1 {
+        writeln!(
+            out,
+            "  Verify the pinned versions, mixed deployments and rollback across projects."
+        )?;
+    }
+    for r in d.routes.iter().take(3) {
+        writeln!(out, "  Test together  {}", list(&r.together))?;
+        for c in r.cycles.iter().take(2) {
+            writeln!(out, "    Cycle  {} · test as a unit", list(c))?;
+        }
+        for item in r.also.iter().take(3) {
+            write!(out, "    Also revisit  {} via {}", item.id, list(&item.via))?;
+            match &item.add {
+                Some(add) if add.len() > 1 => write!(out, " · try adding {}", list(add))?,
+                Some(_) => (),
+                None => write!(
+                    out,
+                    " · unresolved combination · needs {}",
+                    needs(&item.needs)
+                )?,
+            }
+            writeln!(out)?;
+        }
+        for item in r.closed.iter().take(2) {
+            writeln!(
+                out,
+                "    Closed here  {} · {} {}",
+                item.id,
+                if item.reason == "incompatible_requirements" {
+                    "requirements conflict across"
+                } else {
+                    "no available provider in"
+                },
+                list(&item.blocked_by)
+            )?;
+        }
+        if r.also.len() > 3 || r.closed.len() > 2 || r.cycles.len() > 2 {
+            writeln!(out, "    See --json for all listed branches and cycles.")?;
+        }
+    }
+    if d.routes.len() > 3 {
+        writeln!(out, "  {} more combinations in --json.", d.routes.len() - 3)?;
+    }
+    if !d.objections.is_empty() {
+        writeln!(
+            out,
+            "  Earlier decisions · Does changing this input address the original objection? Replay it before relying on the new design."
+        )?;
+        for prior in d.objections.iter().take(2) {
+            crate::initialization::map::print_objection(
+                out,
+                &prior.question,
+                Some(&prior.change),
+                None,
+            )?;
+        }
+        if d.objections.len() > 2 {
+            writeln!(
+                out,
+                "  {} more links to earlier decisions in --json.",
+                d.objections.len() - 2
+            )?;
+        }
+    }
+    for b in d.blocked.iter().take(4) {
+        if let Some(other) = &b.conflicts_with {
+            writeln!(out, "  Conflict  {} with {other}", b.id)?;
+        } else {
+            writeln!(out, "  Fixed  {}", b.id)?;
+        }
+    }
+    if d.routes.is_empty() && d.search_limited {
+        writeln!(
+            out,
+            "  Some alternatives may be unexplored. Focus on another provider before ruling out the design."
+        )?;
+    } else if d.routes.is_empty() {
+        writeln!(
+            out,
+            "  No combination listed under these assumptions. Keep the original or change the proposal."
+        )?;
+    }
+    let test_changed = |c: &design::Review| c.test_state.is_some_and(|s| s != "located");
+    let mut relevant = d
+        .changes
+        .iter()
+        .filter(|c| {
+            test_changed(c)
+                || c.id == d.focus
+                || d.routes.iter().any(|r| r.together.contains(&c.id))
+                || d.selected.contains(&c.id)
+        })
+        .collect::<Vec<_>>();
+    relevant.sort_by_key(|c| {
+        (
+            c.id != d.focus,
+            !test_changed(c),
+            c.revisit.is_empty(),
+            c.callers.is_empty() && c.test.is_none(),
+        )
+    });
+    let mut shown = std::collections::BTreeSet::new();
+    for c in relevant.iter().take(6) {
+        write!(out, "  {} · {}", c.id, c.state)?;
+        if let Some(at) = c.at.as_ref().or(c.proposed.as_ref()) {
+            write!(out, " · {} / {}:{}", c.project, at.path, at.line)?;
+        }
+        if !c.needs.is_empty() {
+            write!(out, " · needs {}", needs(&c.needs))?;
+        }
+        writeln!(out)?;
+        for (label, items) in [
+            ("Caller", &c.callers),
+            ("Proposed caller", &c.proposed_callers),
+        ] {
+            for e in items.iter().take(2) {
+                writeln!(out, "    {label}  {}:{}  {}", e.path, e.line, e.symbol)?;
+            }
+        }
+        if let Some(e) = c.test.as_ref().or(c.proposed_test.as_ref()) {
+            writeln!(
+                out,
+                "    Replay  {}:{}  {} · {}",
+                e.path,
+                e.line,
+                e.symbol,
+                c.test_state.unwrap_or_default()
+            )?;
+        }
+        if let Some(binding) = &c.test_binding {
+            for (label, site) in [
+                ("Original target", &binding.before),
+                ("Proposed target", &binding.after),
+            ] {
+                if let Some(site) = site {
+                    writeln!(
+                        out,
+                        "    {label}  {}:{}  {}",
+                        site.path, site.line, site.symbol
+                    )?;
+                }
+            }
+        }
+        if test_changed(c) {
+            writeln!(
+                out,
+                "    Keep the original check. Compare the changed procedure and design separately."
+            )?;
+        }
+        if !c.contracts.is_empty() {
+            writeln!(out, "    Declared  {}", list(&c.contracts))?;
+        }
+        if let Some(id) = c.revisit.iter().find(|id| shown.insert(*id)) {
+            writeln!(out, "    Revisit  weave ask --anchor {id}")?;
+        }
+    }
+    if relevant.len() > 6 {
+        let warnings = relevant.iter().skip(6).filter(|c| test_changed(c)).count();
+        writeln!(
+            out,
+            "  {} changes omitted here, including {warnings} check warnings. See --json.",
+            relevant.len() - 6
+        )?;
+    }
+    writeln!(out, "  {}", d.check)?;
+    writeln!(
+        out,
+        "  Follow a branch with --focus ID. Use --json for all returned links.\n"
+    )
 }
 
 /// A reminder about before.investigation, independent of finding IDs.
@@ -66,7 +307,10 @@ pub struct ExperimentReplay {
     pub next: &'static str,
 }
 
-fn enclosing_body<'a>(s: &'a Snapshot, e: &crate::model::Evidence) -> Option<&'a str> {
+fn enclosing<'a>(
+    s: &'a Snapshot,
+    e: &crate::model::Evidence,
+) -> Option<(&'a crate::snapshot::Document, &'a crate::facts::Function)> {
     let i = s.files.binary_search_by(|d| d.path.cmp(&e.path)).ok()?;
     let doc = &s.files[i];
     let f = doc
@@ -76,7 +320,57 @@ fn enclosing_body<'a>(s: &'a Snapshot, e: &crate::model::Evidence) -> Option<&'a
         .iter()
         .filter(|f| (f.start..=f.end).contains(&e.line))
         .min_by_key(|f| f.end - f.start)?;
+    Some((doc, f))
+}
+
+fn enclosing_body<'a>(s: &'a Snapshot, e: &crate::model::Evidence) -> Option<&'a str> {
+    let (doc, f) = enclosing(s, e)?;
     Some(doc.range(f.start, f.end))
+}
+
+/// Compare the actual cited guards and caller inputs. Source movement,
+/// unrelated declarations and prose changes do not change a branch.
+#[derive(PartialEq)]
+enum Control<'a> {
+    Arguments(Vec<&'a [String]>),
+    Condition {
+        lines: Vec<&'a str>,
+        flag: Option<(usize, bool)>,
+        rebound: bool,
+        exits: (bool, bool),
+    },
+}
+
+fn control<'a>(s: &'a Snapshot, e: &crate::model::Evidence) -> Option<Control<'a>> {
+    let (doc, f) = enclosing(s, e)?;
+    match e.role.as_str() {
+        "producer_call" => Some(Control::Arguments(
+            f.calls
+                .iter()
+                .filter(|c| c.line == e.line)
+                .map(|c| c.args.as_slice())
+                .collect(),
+        )),
+        "producer_condition" | "next_condition" => {
+            let d = f.decisions.iter().find(|d| d.line == e.line)?;
+            let rebound = d
+                .flag
+                .and_then(|(slot, _)| f.signature.as_ref()?.parameters.get(slot))
+                .is_some_and(|name| f.writes.iter().any(|(_, key)| key == name));
+            Some(Control::Condition {
+                lines: doc
+                    .range(d.line, d.condition_end.unwrap_or(d.line))
+                    .lines()
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+                    .collect(),
+                flag: d.flag,
+                rebound,
+                exits: (d.then_exits, d.else_exits),
+            })
+        }
+        _ => None,
+    }
 }
 
 // For a source comparison, ignore a checkout's LF/CRLF convention.
@@ -120,12 +414,29 @@ fn replay_experiment(
         .all(|(a, b)| a.role == b.role && a.path == b.path && a.symbol == b.symbol);
     if original.check == selected.check {
         if same_sites && original.evidence.len() == selected.evidence.len() {
+            if original
+                .evidence
+                .iter()
+                .any(|e| e.role == "producer_condition")
+                && original
+                    .evidence
+                    .iter()
+                    .zip(&selected.evidence)
+                    .any(|(a, b)| a.digest != b.digest && control(base, a) != control(proposal, b))
+            {
+                return Some(ExperimentReplay {
+                    reason: "condition_changed",
+                    next: "The caller input or a cited condition changed. Replay both outcomes on the original and proposed paths. Check which validation and effects still happen.",
+                });
+            }
             // A shared producer can lose a field while every call, read and
             // headline is unchanged. Ignore edits to unrelated declarations.
             if original.evidence.iter().any(|e| {
                 matches!(
                     e.role.as_str(),
                     "other_read"
+                        | "other_reader_call"
+                        | "unread_parameter"
                         | "guard_write"
                         | "second_effect"
                         | "opposite_call"
@@ -192,7 +503,7 @@ fn overlay<'a>(
     ensure!(
         replacement.len() <= workspace::MAX_FILE_BYTES
             && base.coverage.bytes - original.text.len() + replacement.len()
-                <= workspace::MAX_BYTES,
+                <= base.byte_limit.unwrap_or(workspace::MAX_BYTES),
         "replacement exceeds analysis limits"
     );
     if replacement == original.text {
@@ -200,6 +511,113 @@ fn overlay<'a>(
     }
     text::classify(&replacement).map_err(anyhow::Error::msg)?;
     Ok(Cow::Owned(base.replacing(index, replacement, scan.into())))
+}
+
+fn compose<'a>(
+    base: &'a Snapshot,
+    scan: Coverage,
+    paths: &[String],
+    mut replacements: Vec<String>,
+) -> Result<Cow<'a, Snapshot>> {
+    if let [path] = paths {
+        return overlay(
+            base,
+            scan,
+            path,
+            replacements.pop().context("missing replacement")?,
+        );
+    }
+    let mut changes = Vec::new();
+    let mut bytes = base.coverage.bytes;
+    for (path, value) in paths.iter().zip(replacements) {
+        let i = base
+            .files
+            .binary_search_by(|d| d.path.cmp(path))
+            .ok()
+            .context("replacement target is missing, excluded or outside the selected tree")?;
+        let old = &base.files[i].text;
+        if old == &value {
+            continue;
+        }
+        text::classify(&value).map_err(anyhow::Error::msg)?;
+        bytes = bytes - old.len() + value.len();
+        changes.push((i, value));
+    }
+    ensure!(
+        bytes <= base.byte_limit.unwrap_or(workspace::MAX_BYTES),
+        "combined replacement exceeds analysis limits"
+    );
+    Ok(if changes.is_empty() {
+        Cow::Borrowed(base)
+    } else {
+        Cow::Owned(base.replacing_many(changes, scan))
+    })
+}
+
+#[derive(Default)]
+struct Edits {
+    paths: Vec<String>,
+    values: Vec<String>,
+}
+
+fn replacements(
+    root: &Path,
+    roots: &BTreeMap<String, PathBuf>,
+    paths: &[String],
+    files: &[PathBuf],
+) -> Result<BTreeMap<String, Edits>> {
+    ensure!(
+        paths.len() <= 128 && (files.len() == paths.len() || paths.len() == 1 && files.is_empty()),
+        "use up to 128 distinct --replace paths with one --with FILE per path"
+    );
+    let mut out = BTreeMap::<String, Edits>::new();
+    let mut unique = std::collections::BTreeSet::new();
+    let mut remaining = 32 * workspace::MAX_FILE_BYTES;
+    for (i, path) in paths.iter().enumerate() {
+        let (project, key) = match path.split_once(':') {
+            Some((id, key)) => {
+                ensure!(roots.contains_key(id), "unknown replacement project");
+                (id, key)
+            }
+            None => ("main", path.as_str()),
+        };
+        ensure!(
+            workspace::allowed_path(key) && unique.insert(path),
+            "invalid or repeated replacement target"
+        );
+        let bytes = if let Some(file) = files.get(i) {
+            let file = file.canonicalize()?;
+            ensure!(
+                !file.starts_with(root.join(".weave"))
+                    && !roots.values().any(|v| file.starts_with(v.join(".weave"))),
+                "project state is not a replacement source"
+            );
+            workspace::read_bounded(&file, workspace::MAX_FILE_BYTES)?
+        } else {
+            ensure!(
+                !io::stdin().is_terminal(),
+                "provide replacement content on stdin or with --with FILE"
+            );
+            let mut data = Vec::new();
+            io::stdin()
+                .take(workspace::MAX_FILE_BYTES as u64 + 1)
+                .read_to_end(&mut data)?;
+            ensure!(
+                data.len() <= workspace::MAX_FILE_BYTES,
+                "replacement exceeds analysis limits"
+            );
+            data
+        };
+        remaining = remaining
+            .checked_sub(bytes.len())
+            .context("replacement inputs exceed 32 MiB in total")?;
+        let edits = out.entry(project.into()).or_default();
+        edits.paths.push(key.into());
+        edits
+            .values
+            .push(String::from_utf8(bytes).context("replacement must be UTF-8")?);
+    }
+    Ok(out)
 }
 
 fn delta(old: &Report, new: &Report) -> Vec<String> {
@@ -530,22 +948,93 @@ fn challenges(
     out
 }
 
-pub fn compare(root: &Path, request: Request) -> Result<Comparison> {
+fn read_design(path: &Path, focus: Option<String>) -> Result<design::Input> {
+    const LIMIT: usize = 64 << 10;
+    let bytes = if path == Path::new("-") {
+        ensure!(!io::stdin().is_terminal(), "pipe a design to stdin");
+        let mut bytes = Vec::new();
+        io::stdin().take(LIMIT as u64 + 1).read_to_end(&mut bytes)?;
+        ensure!(bytes.len() <= LIMIT, "design exceeds 64 KiB");
+        bytes
+    } else {
+        workspace::read_bounded(path, LIMIT)?
+    };
+    design::Input::parse(&bytes, focus)
+}
+
+/// Project names in a design are data, never directory names. Additional
+/// roots come only from the invocation, each with its own admission policy.
+fn projects(
+    root: &Path,
+    input: &design::Input,
+    args: &[String],
+) -> Result<BTreeMap<String, PathBuf>> {
+    let mut paths = BTreeMap::new();
+    let names = input.projects();
     ensure!(
-        !request.selection.observe || (request.scan && request.with.is_some()),
+        names.len() == args.len(),
+        "supply each named project with --also NAME=DIR"
+    );
+    for arg in args {
+        let (name, dir) = arg.split_once('=').context("expected --also NAME=DIR")?;
+        ensure!(
+            names.contains(name) && !paths.contains_key(name) && !dir.is_empty(),
+            "unknown or repeated project name"
+        );
+        let path = workspace::root(&root.join(dir))?;
+        ensure!(
+            path != root && !paths.values().any(|p| p == &path),
+            "use distinct project roots"
+        );
+        paths.insert(name.to_owned(), path);
+    }
+    for name in std::iter::once("main").chain(names) {
+        ensure!(
+            input.paths(name).all(workspace::allowed_path),
+            "design references must be eligible project-relative paths"
+        );
+    }
+    Ok(paths)
+}
+
+pub fn compare(root: &Path, request: Request) -> Result<Comparison> {
+    let scan = request.scan || request.design.is_some();
+    let no_edits = request.replace.is_empty();
+    let stdin = Some(Path::new("-"));
+    ensure!(
+        request.design.as_deref() != stdin
+            || (!request.selection.observe
+                && request.from.as_deref() != stdin
+                && (no_edits || !request.with.is_empty())),
+        "reserve stdin for the design or supply a design file"
+    );
+    let plan = request
+        .design
+        .as_deref()
+        .map(|p| read_design(p, request.focus))
+        .transpose()?;
+    let roots = plan
+        .as_ref()
+        .map(|input| projects(root, input, &request.also))
+        .transpose()?
+        .unwrap_or_default();
+    ensure!(
+        !request.selection.observe || (scan && (no_edits || !request.with.is_empty())),
         "use --scan and --with FILE for an observation"
     );
-    let sample = request.selection.observation(request.from.as_deref())?;
+    let sample = request
+        .selection
+        .observation(request.from.as_deref(), roots.len())?;
     ensure!(
-        request.from.as_deref() != Some(Path::new("-")) || request.with.is_some(),
+        request.from.as_deref() != Some(Path::new("-")) || no_edits || !request.with.is_empty(),
         "supply --with FILE when the map is on stdin"
     );
     ensure!(
-        request.scan || (request.selection.paths.is_empty() && request.selection.metric.is_none()),
+        scan || (request.selection.paths.is_empty() && request.selection.metric.is_none()),
         "use --scan for a structured comparison"
     );
     ensure!(
-        (request.scan || !request.task.trim().is_empty() || request.anchor.is_some())
+        (scan || !request.task.trim().is_empty() || request.anchor.is_some())
             && request.task.len() <= 16384,
         "provide a task of at most 16384 bytes or an explicit --anchor"
     );
@@ -556,8 +1045,13 @@ pub fn compare(root: &Path, request: Request) -> Result<Comparison> {
             .is_none_or(|s| !s.trim().is_empty() && s.len() <= 512),
         "invalid anchor"
     );
-    let path = request.replace.replace('\\', "/");
-    ensure!(workspace::allowed_path(&path), "invalid replacement target");
+    let paths: Vec<_> = request
+        .replace
+        .iter()
+        .map(|v| v.replace('\\', "/"))
+        .collect();
+    let mut edits = replacements(root, &roots, &paths, &request.with)?;
+    let main = edits.remove("main").unwrap_or_default();
     let project = if request.stateless {
         None
     } else {
@@ -568,51 +1062,36 @@ pub fn compare(root: &Path, request: Request) -> Result<Comparison> {
     } else {
         (Cache::new(), Vec::new(), "stateless")
     };
-    let bytes = if let Some(file) = request.with {
-        let file = file.canonicalize()?;
-        ensure!(
-            !file.starts_with(root.join(".weave")),
-            "project state is not a replacement source"
-        );
-        workspace::read_bounded(&file, workspace::MAX_FILE_BYTES)?
-    } else {
-        ensure!(
-            !io::stdin().is_terminal(),
-            "provide replacement content on stdin or with --with FILE"
-        );
-        let mut data = Vec::new();
-        io::stdin()
-            .take(workspace::MAX_FILE_BYTES as u64 + 1)
-            .read_to_end(&mut data)?;
-        data
-    };
-    let replacement = String::from_utf8(bytes).context("replacement must be UTF-8")?;
-    let task = if request.scan {
+    let task = if scan {
         Task::structured(
             request
                 .anchor
                 .as_deref()
-                .or_else(|| sample.as_ref().map(crate::query::observed::Sample::entry)),
+                .or_else(|| sample.as_ref().map(crate::query::observed::Sample::entry))
+                .or_else(|| {
+                    plan.as_ref()
+                        .and_then(design::Input::focus)
+                        .filter(|_| request.selection.paths.is_empty())
+                }),
             request.selection.scope()?,
         )
     } else {
         Task::new(&request.task, request.anchor.as_deref())
     };
-    let mut priority = crate::selected_paths(&task);
-    if !priority.contains(&path) {
-        priority.insert(0, path.clone())
+    let mut priority = crate::investigation_paths(&task, sample.as_ref());
+    for path in main
+        .paths
+        .iter()
+        .map(String::as_str)
+        .chain(plan.iter().flat_map(|p| p.paths("main")))
+    {
+        if !priority.iter().any(|s| s == path) {
+            priority.push(path.to_owned());
+        }
     }
-    let (base, scan) = workspace::focused(root, workspace::DEFAULT_FILES, cache, &priority);
-    let proposed = overlay(&base, scan, &path, replacement)?;
-    let timing = sample.as_ref().and_then(|v| v.timing(&task));
-    let observed = sample.map(|v| v.join(&base, &task)).transpose()?;
-    let bound = timing
-        .map(|(target, t)| records::timed_source(&base, &target, t))
-        .transpose()?;
-    let supplied = if let Some(file) = request.from.as_deref() {
+    let mut supplied = if let Some(file) = request.from.as_deref() {
         let mut input = crate::initialization::catalog::supplied(file)?;
         input.transient = true;
-        input.captured = crate::query::atlas::contracts::capture(&base, &input);
         Ok(Some(input))
     } else {
         project
@@ -620,11 +1099,112 @@ pub fn compare(root: &Path, request: Request) -> Result<Comparison> {
             .map(crate::initialization::catalog::load)
             .transpose()
     };
+    if let Ok(Some(map)) = &supplied {
+        crate::map_paths(root, map, &task, &mut priority);
+    }
+    let max_files = request
+        .selection
+        .max_files
+        .map_or(workspace::DEFAULT_FILES, |n| n as usize);
+    let max_bytes = request.selection.bytes();
+    let (base, scan) = workspace::budgeted(root, max_files, max_bytes, cache, &priority);
+    let mut proposed = compose(&base, scan, &main.paths, main.values)?;
+    let timing = sample.as_ref().and_then(|v| v.timing(&task));
+    let bound = timing
+        .map(|(target, t)| records::timed_source(&base, &target, t))
+        .transpose()?;
+    if let Ok(Some(map)) = &mut supplied
+        && map.transient
+    {
+        map.captured = crate::query::atlas::contracts::capture(&base, map);
+    }
+    let mut others = BTreeMap::new();
+    // Bound the retained selections instead of refusing another small
+    // project. Every root has its own exclusions and independent read
+    // budget. The order of the names cannot starve a later dependency.
+    let count = roots.len().max(1);
+    let other_files = request
+        .selection
+        .max_files
+        .map_or(256.min(workspace::DEFAULT_FILES / count), |n| {
+            (n as usize).min(150_000.max(4 * n as usize) / count)
+        });
+    let other_bytes = max_bytes.min(4 * max_bytes.max(workspace::MAX_BYTES) / count);
+    let design = if let Some(input) = plan {
+        for (name, dir) in &roots {
+            let edit = edits.remove(name).unwrap_or_default();
+            let mut refs = edit.paths.clone();
+            let mut cited = input.paths(name).peekable();
+            ensure!(
+                cited.peek().is_some(),
+                "cite at least one location per additional root"
+            );
+            for path in cited {
+                if !refs.iter().any(|s| s == path) {
+                    refs.push(path.to_owned());
+                }
+            }
+            let (s, scan) = workspace::budgeted(dir, other_files, other_bytes, Cache::new(), &refs);
+            let next = match compose(&s, scan, &edit.paths, edit.values)? {
+                Cow::Borrowed(_) => None,
+                Cow::Owned(value) => Some(value),
+            };
+            others.insert(name.clone(), (s, next));
+        }
+        // A regular subdirectory can be in both selections. Do not
+        // attribute two independent states to the same edited file.
+        let selected = std::iter::once((root, &base))
+            .chain(
+                others
+                    .iter()
+                    .map(|(name, (s, _))| (roots[name].as_path(), s)),
+            )
+            .collect::<Vec<_>>();
+        for key in &paths {
+            let file = key
+                .split_once(':')
+                .map_or_else(|| root.join(key), |(id, p)| roots[id].join(p));
+            let owners = selected
+                .iter()
+                .filter(|(dir, s)| {
+                    let Ok(relative) = file.strip_prefix(dir) else {
+                        return false;
+                    };
+                    let path = relative.to_string_lossy().replace('\\', "/");
+                    s.files.binary_search_by(|d| d.path.cmp(&path)).is_ok()
+                })
+                .count();
+            ensure!(
+                owners == 1,
+                "edited file is admitted under overlapping project roots. Select a single owner"
+            );
+        }
+        Some(input.review(
+            &base,
+            &proposed,
+            &others,
+            &records,
+            supplied.as_ref().ok().and_then(Option::as_ref),
+        )?)
+    } else {
+        None
+    };
+    let observed = sample
+        .map(|v| v.join_design(&base, &task, design.as_ref()))
+        .transpose()?;
+    let linked_change = others.values().any(|(_, next)| next.is_some());
+    if linked_change && matches!(proposed, Cow::Borrowed(_)) {
+        // The caller is unchanged, but the program being tested is not.
+        proposed = Cow::Owned(base.clone());
+    }
     let ask = |s: &Snapshot, mode: &str| {
         let mut coverage = s.coverage.clone();
+        if design.is_some() && task.anchor.is_none() && request.selection.paths.is_empty() {
+            return Report::new(mode, &s.id, coverage, Vec::new());
+        }
         let mut hits =
             crate::investigate_snapshot(s, &task, request.limit as usize, &records, &mut coverage);
-        if s.id == base.id {
+        if mode != "hypothetical" {
             if let Some(observation) = &bound {
                 crate::lead_with_bound(&mut hits, observation.clone(), request.limit);
             }
@@ -636,6 +1216,27 @@ pub fn compare(root: &Path, request: Request) -> Result<Comparison> {
                 h.time_bound = None;
                 for link in &mut h.connections {
                     link.time_bound = None;
+                }
+                // A receipt may still describe matching anchors while an
+                // unrecorded input or a different checkout has changed.
+                // Keep its identity and check separate from a new trial.
+                if h.kind == "record" && h.recheck.as_ref().is_some_and(|r| r.state == "current") {
+                    h.summary =
+                        "The cited check is an earlier report. Replay it on the proposal.".into();
+                }
+                for r in h
+                    .recheck
+                    .iter_mut()
+                    .chain(h.connections.iter_mut().filter_map(|c| c.recheck.as_mut()))
+                {
+                    if r.state == "current" {
+                        r.state = if r.snapshot == base.id {
+                            "baseline"
+                        } else {
+                            "prior"
+                        }
+                        .into();
+                    }
                 }
             }
         }
@@ -649,7 +1250,7 @@ pub fn compare(root: &Path, request: Request) -> Result<Comparison> {
             .ok()
             .and_then(|v| v.as_ref())
             .unwrap_or(&fallback);
-        let context = crate::query::atlas::context::project(
+        let mut context = crate::query::atlas::context::project(
             s,
             &task,
             &hits,
@@ -657,10 +1258,32 @@ pub fn compare(root: &Path, request: Request) -> Result<Comparison> {
             catalog,
             &mut coverage,
         );
+        if mode == "hypothetical"
+            && let Some(ctx) = &mut context
+        {
+            for goal in ctx.routes.iter_mut().flat_map(|r| &mut r.goals) {
+                if let Some(check) = records
+                    .iter()
+                    .find(|r| r.id == goal.record_id)
+                    .and_then(|r| r.resolve(s).recheck)
+                    .filter(|r| r.state == "current")
+                {
+                    let source = if check.snapshot == base.id {
+                        "baseline"
+                    } else {
+                        "prior"
+                    };
+                    goal.latest_result = Some(format!("{} ({source})", check.result));
+                    if goal.state == "rechecked" {
+                        goal.state = source.into();
+                    }
+                }
+            }
+        }
         let mut report =
             crate::query::trail::attach(Report::new(mode, &s.id, coverage, hits), s, &task);
         report.context = context;
-        if s.id == base.id
+        if mode != "hypothetical"
             && let Some((counts, question)) = &observed
         {
             report.reported = Some(counts.clone());
@@ -675,7 +1298,27 @@ pub fn compare(root: &Path, request: Request) -> Result<Comparison> {
         }
         crate::query::probe::missing(report, &task)
     };
-    checked_comparison(root, path, &base, proposed, mode, ask)
+    let mut result = checked_comparison(root, paths.join(", "), &base, proposed, mode, ask)?;
+    for (name, (s, _)) in &others {
+        ensure!(
+            workspace::consistent(&roots[name], other_files, s),
+            "named project changed during comparison"
+        );
+    }
+    if linked_change && result.replay_experiment.is_none() {
+        result.replay_experiment = Some(ExperimentReplay {
+            reason: "dependency_changed",
+            next: "A separate project changed. Replay the caller with old and new dependencies, including mixed versions and rollback. Measure the complete combination again.",
+        });
+    }
+    result.design = design;
+    if no_edits {
+        result.after.mode = "unwritten".into();
+    }
+    if paths.len() > 1 {
+        result.paths = paths;
+    }
+    Ok(result)
 }
 
 fn checked_comparison(
@@ -695,12 +1338,18 @@ fn checked_comparison(
         Cow::Owned(snapshot) => ask(snapshot, "hypothetical"),
     };
     ensure!(
-        workspace::consistent(root, workspace::DEFAULT_FILES, base),
+        workspace::consistent(
+            root,
+            base.file_limit.unwrap_or(workspace::DEFAULT_FILES),
+            base
+        ),
         "sources changed during comparison"
     );
     Ok(Comparison {
         schema: SCHEMA,
         path,
+        paths: vec![],
+        design: None,
         withdrawn: delta(&before, &after),
         added: delta(&after, &before),
         challenges: challenges(&before, &after, base, &proposed),

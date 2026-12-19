@@ -459,7 +459,7 @@ pub(super) fn selected(g: &Graph<'_>, site: Site, task: &Task, report: &mut Repo
         && report
             .findings
             .iter()
-            .all(|h| h.time_bound.is_none() && h.standing != "recheck" && h.connections.is_empty())
+            .all(|h| h.time_bound.is_none() && h.standing != "recheck")
         && let Some(q) = counted(g, site, None, task)
         && q.evidence.iter().any(|e| e.role == "first_prefix")
     {

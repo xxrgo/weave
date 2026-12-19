@@ -9,7 +9,11 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::{io::ErrorKind, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::ErrorKind,
+    path::Path,
+};
 
 const NAME: &str = "rechecks.v1.json";
 const MAX_BYTES: usize = 4 << 20;
@@ -27,6 +31,10 @@ struct Receipt {
     // The original selectors come first, in the record's stable order.
     // Only their input digests are allowed to differ.
     inputs: Vec<Anchor>,
+    // A property of this pass. Never store a reference to a forgotten peer.
+    // Absent in older logs and omitted from the observation's stable ID.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    historical: bool,
 }
 
 impl Receipt {
@@ -47,7 +55,11 @@ impl Receipt {
     }
 
     fn evaluate(&self, snapshot: &Snapshot) -> Recheck {
-        let mut state = "current";
+        let mut state = if self.historical {
+            "historical"
+        } else {
+            "current"
+        };
         let mut evidence = Vec::new();
         let mut missing = Vec::new();
         for input in &self.inputs {
@@ -81,8 +93,17 @@ impl Receipt {
             evidence.push(site);
         }
         // This ID identifies the observation, not the current state.
-        let bytes =
-            serde_json::to_vec(self).expect("receipt has only string, bool and list fields");
+        let observation;
+        let original = if self.historical {
+            observation = Self {
+                historical: false,
+                ..self.clone()
+            };
+            &observation
+        } else {
+            self
+        };
+        let bytes = serde_json::to_vec(original).expect("serializable receipt");
         Recheck {
             id: blake3::hash(&bytes).to_hex()[..16].to_owned(),
             record_id: self.record_id.clone(),
@@ -104,6 +125,14 @@ pub(crate) struct History {
 }
 
 impl History {
+    pub(super) fn failed(&self) -> bool {
+        self.entries.last().is_some_and(|entry| !entry.passed)
+    }
+
+    pub(super) fn inputs(&self) -> Option<&[Anchor]> {
+        self.entries.last().map(|r| r.inputs.as_slice())
+    }
+
     pub(super) fn count(&self) -> usize {
         self.entries.len()
     }
@@ -143,7 +172,87 @@ fn checksum(entries: &[Receipt]) -> Result<String> {
         .to_string())
 }
 
-fn load(project: &Project) -> Result<Vec<Receipt>> {
+fn decision<'a>(r: &'a Record, checked: &'a [Anchor]) -> impl Ord + 'a {
+    let option = r.alternative_index().map(|i| {
+        let a = &r.anchors[i];
+        (&a.path, &a.selector)
+    });
+    // With no binding, require an exact alternative label. Do not grade a
+    // check, outcome or observation by reading its prose.
+    let label = r.alternative.as_deref().filter(|_| option.is_none());
+    let inputs = checked
+        .iter()
+        .take(r.anchors.len())
+        .enumerate()
+        .filter(|(i, a)| !a.check && r.declaration.as_ref().is_none_or(|d| d.inputs.contains(i)))
+        .map(|(_, a)| (&a.path, &a.selector, &a.digest))
+        .collect::<Vec<_>>();
+    let watch = r.declaration.as_ref().and_then(|d| d.handoff_at.as_ref());
+    (r.intent_id(), option, label, watch, inputs)
+}
+
+/// Additional non-test evidence may extend a check. If both accounts
+/// name the same source at different revisions they are not peers.
+fn compatible(a: &[Anchor], b: &[Anchor]) -> bool {
+    !a.iter().filter(|x| !x.check).any(|x| {
+        b.iter().any(|y| {
+            !y.check
+                && x.path == y.path
+                && x.selector == y.selector
+                && x.follow == y.follow
+                && x.handoff == y.handoff
+                && x.digest != y.digest
+        })
+    })
+}
+
+/// A new sibling may pass its own test without answering an earlier
+/// failure. Only a repeat on that failing record can close its reminder.
+pub(super) fn outstanding(older: &Record, new: &Record) -> bool {
+    older.history.entries.last().is_some_and(|receipt| {
+        let current = new.history.inputs().unwrap_or(&new.anchors);
+        !receipt.passed
+            && compatible(&receipt.inputs, current)
+            && decision(older, &receipt.inputs) == decision(new, current)
+    })
+}
+
+/// A failed check of the same design limits earlier passes, even when
+/// the checks cite different tests. Compare the inputs as actually
+/// checked. A shared word, source name or test alone cannot join reports.
+/// Walk newest first so a real subsequent recheck gets its own standing.
+fn scope_passes(entries: &mut [Receipt], records: &[Record]) {
+    let mut failures = BTreeMap::<_, Vec<(&str, &[Anchor])>>::new();
+    let mut latest = BTreeSet::new();
+    for entry in entries.iter_mut().rev() {
+        let Some(r) = records.iter().find(|r| entry.belongs_to(r)) else {
+            continue;
+        };
+        if !entry.covers(r) {
+            continue;
+        }
+        let newest = latest.insert(&r.id);
+        let key = decision(r, &entry.inputs);
+        if entry.passed {
+            if newest {
+                entry.historical |= failures.get(&key).is_some_and(|later| {
+                    later
+                        .iter()
+                        .any(|(id, inputs)| *id != r.id && compatible(inputs, &entry.inputs))
+                });
+            }
+        } else {
+            // A later success on a different revision cannot erase a
+            // failure when reconstructing an older log after rollback.
+            failures
+                .entry(key)
+                .or_default()
+                .push((&r.id, &entry.inputs));
+        }
+    }
+}
+
+fn load(project: &Project, records: &[Record]) -> Result<Vec<Receipt>> {
     let path = project.dir.join(NAME);
     match path.symlink_metadata() {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(vec![]),
@@ -154,13 +263,14 @@ fn load(project: &Project) -> Result<Vec<Receipt>> {
         ),
     }
     let bytes = workspace::read_bounded(&path, MAX_BYTES)?;
-    let log: Log =
+    let mut log: Log =
         serde_json::from_slice(&bytes).context("invalid recheck history, original preserved")?;
     ensure!(
         log.version == 1
             && log.entries.len() <= MAX_RESULTS
             && log.checksum == checksum(&log.entries)?
-            && log.entries.iter().all(|r| valid(&r.observation, 320)
+            && log.entries.iter().all(|r| (!r.historical || r.passed)
+                && valid(&r.observation, 320)
                 && r.inputs.len() <= 2 * MAX_EVIDENCE
                 && r.inputs
                     .iter()
@@ -168,6 +278,7 @@ fn load(project: &Project) -> Result<Vec<Receipt>> {
                         && (a.selector.is_empty() || valid(&a.selector, 160)))),
         "invalid or newer recheck history, original preserved"
     );
+    scope_passes(&mut log.entries, records);
     Ok(log.entries)
 }
 
@@ -190,7 +301,7 @@ pub(super) fn attach(project: &Project, records: &mut [Record]) {
     if records.is_empty() {
         return;
     }
-    let Ok(entries) = load(project) else {
+    let Ok(entries) = load(project, records) else {
         for record in records {
             record.history.unavailable = true;
         }
@@ -218,8 +329,8 @@ pub(crate) fn note_limits(records: &[Record], coverage: &mut Coverage) {
 
 /// Called under the notebook's writer lock. Remove results first, so a
 /// failed second write can at worst restore a reminder, never hide one.
-pub(super) fn forget(project: &Project, id: &str) -> Result<()> {
-    let mut entries = load(project)?;
+pub(super) fn forget(project: &Project, id: &str, records: &[Record]) -> Result<()> {
+    let mut entries = load(project, records)?;
     let before = entries.len();
     entries.retain(|r| r.record_id != id);
     if entries.len() != before {
@@ -263,7 +374,7 @@ pub(crate) fn record(
         .iter()
         .find(|r| r.id == request.record_id)
         .context("provide one exact record ID from weave memories, not a finding or group ID")?;
-    let mut entries = load(project)?;
+    let mut entries = load(project, &records)?;
     let previous = entries.iter().rev().find(|r| r.belongs_to(note));
     ensure!(
         previous.is_none_or(|r| r.covers(note)),
@@ -323,12 +434,32 @@ pub(crate) fn record(
         passed: request.passed,
         observation: request.observation.into(),
         inputs,
+        historical: false,
     };
     ensure!(
         workspace::consistent(root, workspace::DEFAULT_FILES, snapshot),
         "sources changed during recheck. Rerun the check on the current inputs"
     );
-    if previous == Some(&entry) {
+    // Consecutive retries are idempotent. Repeating a failure after a
+    // peer passed has a new consequence even with identical wording.
+    if previous == Some(&entry)
+        && (entry.passed
+            || !entries
+                .iter()
+                .rev()
+                .take_while(|prior| !prior.belongs_to(note))
+                .any(|prior| {
+                    prior.passed
+                        && records
+                            .iter()
+                            .find(|r| prior.belongs_to(r))
+                            .is_some_and(|r| {
+                                prior.covers(r)
+                                    && decision(r, &prior.inputs) == decision(note, &entry.inputs)
+                                    && compatible(&prior.inputs, &entry.inputs)
+                            })
+                }))
+    {
         return Ok(entry.evaluate(snapshot));
     }
     ensure!(
@@ -341,6 +472,7 @@ pub(crate) fn record(
         .context("invalid recheck attempt")?;
     let result = entry.evaluate(snapshot);
     entries.push(entry);
+    scope_passes(&mut entries, &records);
     save(project, entries)?;
     Ok(result)
 }

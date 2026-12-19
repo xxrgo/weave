@@ -709,6 +709,45 @@ pub struct AreaRoute {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contracts: Vec<BoundContract>,
 }
+/// A declared relation, independent of syntax or observed execution.
+/// Only currently resolvable references can be printed as anchors.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecisionStep {
+    pub id: String,
+    pub relation: String,
+    pub state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub test: Option<String>,
+    pub conditional: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecisionBranch {
+    pub steps: Vec<DecisionStep>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub peer: Option<DecisionStep>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reconsider {
+    pub decision: String,
+    pub alternative: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub when: Vec<Condition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bounds: Vec<RuleBound>,
+    pub steps: Vec<DecisionStep>,
+    /// An independent relation *into* the last step, never a call from it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub peer: Option<DecisionStep>,
+    /// A distinct declared path to a different live check or reader.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other: Option<DecisionBranch>,
+    pub limited: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectContext {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -721,6 +760,8 @@ pub struct ProjectContext {
     pub routes: Vec<AreaRoute>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contracts: Vec<BoundContract>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reconsider: Option<Reconsider>,
     pub limited: bool,
 }
 

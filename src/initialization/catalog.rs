@@ -36,6 +36,14 @@ fn key(id: &str) -> bool {
 fn prose(line: &str) -> bool {
     !line.trim().is_empty() && compact(line, 500) == line && text::classify(line).is_ok()
 }
+/// A full behavior description can exceed the short statement limit.
+/// Retain and check the entire clause, including any exception at the end.
+fn description(line: &str) -> bool {
+    !line.trim().is_empty()
+        && line.chars().count() <= 4096
+        && compact(line, 4096) == line
+        && text::declaration_prose(line)
+}
 fn entity(id: &str) -> bool {
     id.len() <= 180 && id.split("::").all(key)
 }
@@ -153,7 +161,7 @@ fn validate(data: &mut Catalog) -> Result<()> {
         );
         ensure!(
             terms(&item.when, &item.bounds)
-                && item.description.as_deref().is_none_or(prose)
+                && item.description.as_deref().is_none_or(description)
                 && item.pre.len() + item.post.len() + item.errors.len() <= 128
                 && item.pre.iter().chain(&item.post).all(|v| prose(v))
                 && item.errors.iter().all(|(k, v)| prose(k) && prose(v))
@@ -190,7 +198,7 @@ fn validate(data: &mut Catalog) -> Result<()> {
                 key(&rule.entity)
                     && entities.insert(rule.entity.clone())
                     && prose(&rule.statement)
-                    && rule.description.as_deref().is_none_or(prose)
+                    && rule.description.as_deref().is_none_or(description)
                     && terms(&rule.when, &rule.bounds)
                     && rule.category.as_deref().is_none_or(key)
                     && !rule.scope.is_empty(),

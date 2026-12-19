@@ -90,7 +90,7 @@ Use `./.weave/weave` on Unix. The copy is optional and uses one executable's wor
 
 An explicit `setup --codex` adds a project-only Codex `UserPromptSubmit` handler. It passes a bounded data summary, never a blocking decision. Review the executable path and project configuration first. The host separately requires hook trust. A configured command alone cannot prove live delivery. `weave unhook` removes the matching unedited entry. See [delivery and privacy](docs/architecture.md#delivery-and-privacy) and the [Codex hooks reference](https://developers.openai.com/codex/hooks/).
 
-When upgrading a prepared project, rerun `setup --skills` or `setup --instructions` where authorized. Weave recognizes exact previous bundled workflows and preserves local edits. Ordinary queries never edit the installed skills. This build uses extractor generation 43. Update all readers of the same checkout together. The next prepared query rebuilds the older derived index. Retained decisions live separately.
+When upgrading a prepared project, rerun `setup --skills` or `setup --instructions` where authorized. Weave recognizes exact previous bundled workflows and preserves local edits. Ordinary queries never edit the installed skills. This build uses extractor generation 44. Update all readers of the same checkout together. The next prepared query rebuilds the older derived index. Retained decisions live separately.
 
 Explicit workflow installation checks for existing skill and instruction conflicts before preparing the index. If someone edits a file during setup or a later write fails, inspect the reported error and the current project state before retrying.
 
@@ -185,6 +185,17 @@ Use repository-relative paths. Accepted references include `file#symbol`, `file:
 
 For repeated checks after setup, run `weave ask 'Simplify book_shipping' --root examples/parcels --serve` and reload the printed URL after each edit. A prepared view can keep one source snapshot in memory. Every reload still checks the live files, local exclusions and applicable branch evidence. A new process automatically reconciles the checkout. See [freshness and recovery](docs/architecture.md#freshness-and-recovery) for when reuse is safe.
 
+## When a good objection depends on another design
+
+Suppose a one-pass reader lost data. A second consumer needed the same input. Can validation and publication work together so they no longer need two passes? Which results must remain invisible until success? A scan can cite both readers, even across a supported intermediate call, or preserve a local improvement alongside a caller that takes a different route.
+
+Use `weave what-if --design -` when prerequisites or competing options are difficult to track. This works before writing any code. The investigator supplies the choices. Weave follows their dependencies, points out cycles and conflicts, and finds other affected users and checks in the selected sources. [Run the example and follow a branch](docs/decisions.md#what-would-have-to-change-for-a-rejected-idea-to-work).
+
+Already have a map from AEL or another tool? Supply it with `--from FILE`. Start at an operation or at a dependency that changed. Weave can trace a reported rejection in either direction and prioritize the associated readers and tests. Without a map, name known files directly with repeated `--path`. Confirm what the scan actually reached. Use `--max-files 10000 --max-mib 128` on `scan` or `what-if` if broader coverage is worth its cost. Widening a scan cannot identify the user's workload on its own.
+
+A nested checkout stays separate. To test a proposed change that also requires a library change, name the authorized checkout with `--also library=../library` on a design comparison. The library's notebook stays private. Weave checks both selections for changes. For linked `--observe` counts, include the measured `design.snapshots` as `snapshots` alongside the main `snapshot`. [Scope, limits and comparison identity](docs/architecture.md#proposed-designs).
+
+
 ## See a decision that crosses tasks
 
 A request for a delivery preview can expose a pricing bug. Suppose pricing, restocking and the new preview use one quantity function. It replaces both zero and a missing reading with one. Pricing needs zero to survive. Restocking needs the missing-value default.
@@ -245,7 +256,7 @@ Use `weave impact` to identify the affected goals. Read their individual IDs wit
 weave recheck RECORD_ID --snapshot HASH --passed "The retry matched a clean rebuild" --test tests.py:test_retry
 ```
 
-Use `--failed "what failed"` for a failure. Weave records the observation without running commands. A pass closes that reminder while the cited inputs match. A failed check stays open. Changes to a watched source or test reopen the affected goal. Live findings remain visible.
+Use `--failed "what failed"` for a failure. Weave records the observation without running commands. A pass can close its own reminder while the cited inputs match. An independent failure on the same decision and implementation can leave the earlier pass marked `historical`. Forgetting the failure erases its results and keeps the older observation scoped to its check. Recheck the complete outcome before relying on it. Live findings remain visible.
 
 Use `--at` and `--test` to watch additional dependencies. Later attempts retain these references unless you explicitly use `--replace-support`. Original references always stay in scope. Inspect the history with `weave memories` or the latest result with `weave ask --anchor RECORD_ID`.
 
@@ -285,7 +296,7 @@ Open the printed loopback URL. In this example, select the guard in `book_shippi
 
 Reload an ordinary task view to query the current checkout again. The page flags a changed snapshot or a missing linked finding. Press **Ctrl+C** to stop. `--once` stops after the first successful page request. A busy `--port` falls back to an available port.
 
-`what-if` accepts a complete replacement for one eligible source through stdin or `--with FILE`. The proposal is evaluated in memory against the same retained reports. It leaves source, index and records untouched. The comparison is a fixed pair of snapshots and cannot predict runtime behavior. Switch between **Current checkout** and **Proposed replacement** to follow the same saved decision. Select its premise to see the reason for the decision. A changed premise can reopen the question even while the evidence for a guarantee remains unchanged.
+`what-if` reads one complete replacement from stdin or `--with FILE`. Repeat `--replace PATH --with FILE` for several eligible sources. Weave evaluates all replacements together in memory, leaving source, index and records untouched. The comparison cannot predict runtime behavior. Switch between **Current checkout** and **Proposed replacement** to follow the same saved decision. Select its premise to see why it was made. A changed premise can reopen the question even while the evidence for a guarantee remains unchanged.
 
 ```powershell
 & $weave what-if --scan --anchor 'checkout.py#book_shipping' --root examples/parcels --replace checkout.py --with .\proposal.py --serve

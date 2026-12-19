@@ -330,7 +330,9 @@ pub(crate) fn project(
             contracts: linked,
         });
     }
-    if area.basis == "path" && routes.is_empty() && contracts.is_empty() {
+    let reconsider =
+        super::decisions::reconsider(s, input, &focus.name, coverage, &mut search.memo);
+    if area.basis == "path" && routes.is_empty() && contracts.is_empty() && reconsider.is_none() {
         return None;
     }
     if contracts
@@ -347,6 +349,7 @@ pub(crate) fn project(
         revision: input.revision(),
         routes,
         contracts,
+        reconsider,
         limited: search.limited,
     })
 }

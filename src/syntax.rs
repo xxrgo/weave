@@ -191,6 +191,8 @@ struct Walker<'s> {
     src: &'s str,
     test_path: bool,
     functions: Vec<Function>,
+    assigned_results: Vec<(usize, usize, &'s str)>,
+    try_statements: std::collections::BTreeSet<(usize, usize)>,
     input_prefixes: std::collections::BTreeMap<usize, Vec<(usize, u32)>>,
     items: Vec<crate::facts::NamedItem>,
     call_bindings: HashMap<(usize, &'s str), usize>,
@@ -263,6 +265,8 @@ impl<'s> Walker<'s> {
             src,
             test_path,
             functions: Vec::new(),
+            assigned_results: Vec::new(),
+            try_statements: Default::default(),
             input_prefixes: Default::default(),
             items: Vec::new(),
             call_bindings: HashMap::new(),
@@ -409,6 +413,11 @@ impl<'s> Walker<'s> {
                     .is_some_and(|names| names.contains("*"))
             });
         let mut syntax = Syntax {
+            result_uses: result_use::uses(
+                &self.functions,
+                self.assigned_results,
+                &self.try_statements,
+            ),
             input_prefixes: self.input_prefixes,
             result_branches: Vec::new(),
             result_branch_limit: false,
@@ -527,6 +536,31 @@ impl<'s> Walker<'s> {
             "variable_declarator" | "named_expression" => "name",
             "update_expression" => "argument",
             "use_declaration" | "import_from_statement" | "import_statement" => {
+                // An import can replace a local argument. The module in
+                // `from x import y` is not the binding, and an alias wins.
+                if self.lang == Lang::Python
+                    && let Some(i) = ctx.func
+                {
+                    let mut cursor = node.walk();
+                    for name in node.children_by_field_name("name", &mut cursor) {
+                        let target = name.child_by_field_name("alias").unwrap_or(name);
+                        let local = self
+                            .text(target)
+                            .split('.')
+                            .next()
+                            .unwrap_or_default()
+                            .trim();
+                        // A new local import has its own origin. Only count
+                        // it as a parameter write when that name is rebound.
+                        if self.functions[i]
+                            .signature
+                            .as_ref()
+                            .is_some_and(|s| s.parameters.iter().any(|n| n == local))
+                        {
+                            self.write_target(node, target, ctx);
+                        }
+                    }
+                }
                 if node.byte_range().len() <= 4096 {
                     self.import(node)
                 }
@@ -1376,6 +1410,32 @@ impl<'s> Walker<'s> {
                 .or_else(|| p.child_by_field_name("right"))
                 == Some(node)
         });
+        if ctx.exits
+            && ctx.region == 0
+            && let (Some(id), Some(body)) = (ctx.func, ctx.body)
+            && self.functions[id].calls.len() < 32
+        {
+            // Rust's ? can carry the successful value to a direct local
+            // or exit with an error. Preserve the exit, and do not turn
+            // the call into an unconditional statement for other queries.
+            let index = self.functions[id].calls.len();
+            let success = node
+                .parent()
+                .filter(|n| n.kind() == "try_expression" && growth::only(*n) == Some(node));
+            if (assigned || success.is_some())
+                && let Some(local) = result_use::assigned(success.unwrap_or(node), body, self.src)
+            {
+                self.assigned_results.push((id, index, local));
+            }
+            if let Some(wrapper) = success
+                && let Some(parent) = wrapper.parent()
+                && parent.kind() == "expression_statement"
+                && growth::only(parent) == Some(wrapper)
+                && parent.parent().is_some_and(|n| n.id() == body)
+            {
+                self.try_statements.insert((id, index));
+            }
+        }
         if arg_nodes.len() == 2
             && receiver.is_none()
             && ctx.exits

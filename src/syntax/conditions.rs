@@ -33,7 +33,16 @@ fn exits(mut arm: Node) -> bool {
         arm = body;
     }
     if matches!(arm.kind(), "block" | "statement_block") {
-        let Some(stmt) = only(arm) else { return false };
+        // A direct terminal statement still exits after earlier work.
+        // Do not descend through a loop, callback or nested condition.
+        let mut cursor = arm.walk();
+        let Some(stmt) = arm
+            .named_children(&mut cursor)
+            .filter(|n| !n.is_extra())
+            .last()
+        else {
+            return false;
+        };
         arm = stmt;
     }
     peel(arm).is_some_and(|n| {
@@ -66,15 +75,27 @@ pub(super) fn observe(
     let top = Some(container.id()) == ctx.body;
     Some(Decision {
         line: start_line(node),
+        condition_end: node
+            .child_by_field_name("condition")
+            .map(|n| n.end_position().row as u32 + 1)
+            .filter(|&end| end > start_line(node)),
         then_end: then.end_position().row as u32 + 1,
-        end: node.end_position().row as u32 + 1,
+        // Python elif clauses are siblings of one another. A true arm
+        // skips all remaining clauses, even for a guard inside that arm.
+        end: if node.kind() == "elif_clause" {
+            parent
+        } else {
+            node
+        }
+        .end_position()
+        .row as u32
+            + 1,
         flag: top.then(|| parameter(node, function, source)).flatten(),
-        then_exits: top && exits(then),
+        then_exits: exits(then),
         // Python has one alternative field per elif or else. A single
         // elif with an early return cannot establish an exit for all others.
-        else_exits: top
-            && node
-                .child_by_field_name("alternative")
-                .is_some_and(|n| n.kind() == "else_clause" && exits(n)),
+        else_exits: node
+            .child_by_field_name("alternative")
+            .is_some_and(|n| n.kind() == "else_clause" && exits(n)),
     })
 }

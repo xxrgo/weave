@@ -17,6 +17,7 @@ use serde::Deserialize;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Sample {
     snapshot: String,
+    snapshots: Option<std::collections::BTreeMap<String, String>>,
     at: String,
     via: Option<String>,
     calls: u64,
@@ -75,6 +76,13 @@ impl Sample {
 
     pub(crate) fn entry(&self) -> &str {
         self.via.as_deref().unwrap_or(&self.at)
+    }
+
+    pub(crate) fn paths(&self) -> impl Iterator<Item = &str> {
+        self.via
+            .iter()
+            .chain([&self.at])
+            .map(|key| super::atlas::contracts::path(key))
     }
 
     fn route<'a>(&self, g: &Graph<'a>, task: &Task) -> Result<Route<'a>> {
@@ -300,10 +308,30 @@ impl Sample {
         }
     }
 
+    pub(crate) fn join_design(
+        mut self,
+        s: &Snapshot,
+        task: &Task,
+        design: Option<&super::design::Design>,
+    ) -> Result<(Reported, Observation)> {
+        if let Some(d) = design.filter(|d| d.snapshots.len() > 1) {
+            ensure!(
+                self.snapshots.as_ref() == Some(&d.snapshots),
+                "linked observation requires the complete design.snapshots from the measured selection. Restore that selection or measure again"
+            );
+            self.snapshots = None;
+        }
+        self.join(s, task)
+    }
+
     pub(crate) fn join(self, s: &Snapshot, task: &Task) -> Result<(Reported, Observation)> {
         ensure!(
-            self.snapshot == s.id,
-            "observation snapshot changed, repeat the measurement"
+            self.snapshot == s.id
+                && self
+                    .snapshots
+                    .as_ref()
+                    .is_none_or(|v| v.len() == 1 && v.get("main") == Some(&s.id)),
+            "observation snapshot changed. Restore the original selection or repeat the measurement"
         );
         ensure!(
             self.serial.is_none_or(|v| v.valid() && self.calls > 0),
@@ -324,13 +352,24 @@ impl Sample {
         let mut path = self.route(g, task)?;
         if self.calls > 0
             && self.branch.is_none()
-            && self.work.is_none()
+            && self.work.as_ref().is_none_or(|w| w.used > 0)
             && self.alternative.is_none()
-            && self.serial.is_none()
             && !path.reported_member
             && !path.reported_override
-            && let Some(mut q) =
-                super::remaining::counted(g, path.site, path.edge, &task.selected(&self.at))
+            && let Some(mut q) = (self.work.is_none() && self.serial.is_none())
+                .then(|| {
+                    super::remaining::counted(g, path.site, path.edge, &task.selected(&self.at))
+                })
+                .flatten()
+                .or_else(|| {
+                    let target = task.selected(&self.at);
+                    super::choices::find(g, Some(path.site), path.edge, &target)
+                        .filter(|q| {
+                            self.serial.is_none()
+                                || q.evidence.iter().any(|e| e.role == "other_reader")
+                        })
+                        .or_else(|| super::experiment::shortcut(g, path.site, path.edge, &target))
+                })
         {
             let mut proof = path.evidence.clone();
             proof.extend(q.evidence.into_iter().filter(|e| {
@@ -338,14 +377,23 @@ impl Sample {
                     e.path == seen.path && e.line == seen.line && e.symbol == seen.symbol
                 })
             }));
-            let check = format!("{}. {}", self.summary(), q.check);
+            let check = format!(
+                "{} at {}. {}",
+                self.summary(),
+                g.function(path.site).name,
+                q.check
+            );
+            if self.serial.is_some() {
+                q.follow_up.push_str(" Measure the other work separately.");
+                q.metric = "elapsed_time".into();
+            }
             if fits(&check, &q.follow_up, &proof, 64) {
                 q.check = check;
                 q.evidence = proof;
                 return Ok((
                     Reported {
                         calls: self.calls,
-                        work: None,
+                        work: self.work,
                         branch: None,
                     },
                     q,

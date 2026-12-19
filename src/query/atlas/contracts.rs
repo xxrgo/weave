@@ -191,8 +191,23 @@ pub(super) fn same(s: &Snapshot, reference: &str, anchor: &str) -> bool {
         .filter(|f| f.selected_by(selector));
     candidates.next().is_some_and(|f| f.selected_by(name)) && candidates.next().is_none()
 }
-pub(super) fn matches(s: &Snapshot, c: &Contract, anchor: &str) -> bool {
+pub(crate) fn matches(s: &Snapshot, c: &Contract, anchor: &str) -> bool {
     c.at.iter()
         .chain(&c.tests)
         .any(|item| same(s, item, anchor))
+}
+
+/// A range can inherit a question about the unique enclosing operation.
+/// Its own evidence, selected bytes and check receipts stay range-scoped.
+pub(crate) fn enclosing(s: &Snapshot, key: &str) -> Option<String> {
+    let t = crate::terms::Task::structured(
+        Some(key),
+        crate::terms::Scope {
+            paths: vec![],
+            metric: None,
+        },
+    );
+    t.location()?;
+    let focus = super::focus::resolve(&crate::graph::Graph::new(s), &t, &[])?;
+    (focus.site.is_some() && focus.name != key).then_some(focus.name)
 }

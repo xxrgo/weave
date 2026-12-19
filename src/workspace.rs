@@ -205,6 +205,7 @@ fn ignore_rules(
 
 struct Walk {
     priority: Vec<String>,
+    selected: Vec<(usize, PathBuf, String, u64)>,
     pending: Vec<batch::Candidate>,
     inputs: Inputs,
     rules: Vec<Gitignore>,
@@ -212,7 +213,19 @@ struct Walk {
     bytes: usize,
     remaining: usize,
     max_files: usize,
+    max_bytes: usize,
     stopped: bool,
+}
+
+/// Only needed for several selected paths. Finish their prefixes before
+/// filling spare capacity with siblings. Preserve the exact ignore stack
+/// and directory listing from this walk, including nested exclusions.
+struct Siblings {
+    dir: PathBuf,
+    relative: String,
+    depth: usize,
+    rules: Vec<Gitignore>,
+    names: Vec<String>,
 }
 
 impl Walk {
@@ -221,7 +234,13 @@ impl Walk {
         self.inputs.coverage.note(reason);
     }
 
-    fn visit(&mut self, dir: &Path, rel: &str, depth: usize) {
+    fn visit(
+        &mut self,
+        dir: &Path,
+        rel: &str,
+        depth: usize,
+        mut later: Option<&mut Vec<Siblings>>,
+    ) {
         if depth > MAX_DEPTH {
             self.skip("depth limit");
             return;
@@ -269,6 +288,7 @@ impl Walk {
         children.sort_unstable();
         // Reorder existing directory entries only. No supplied string is
         // joined to the checkout or read outside the ordinary rules.
+        let mut selected = 0;
         for target in self.priority.iter().rev() {
             let next = if rel.is_empty() {
                 Some(target.as_str())
@@ -278,10 +298,37 @@ impl Walk {
             if let Some(name) = next.and_then(|p| p.split('/').next())
                 && let Some(i) = children.iter().position(|c| c == name)
             {
+                selected += usize::from(i >= selected);
                 children[..=i].rotate_right(1);
             }
         }
         self.rules.push(rules);
+        let siblings = if later.is_some() && selected < children.len() {
+            Some(children.split_off(selected))
+        } else {
+            None
+        };
+        self.children(dir, rel, depth, children, later.as_deref_mut());
+        if let (Some(queue), Some(names)) = (later, siblings) {
+            queue.push(Siblings {
+                dir: dir.to_owned(),
+                relative: rel.to_owned(),
+                depth,
+                rules: self.rules.clone(),
+                names,
+            });
+        }
+        self.rules.pop();
+    }
+
+    fn children(
+        &mut self,
+        dir: &Path,
+        rel: &str,
+        depth: usize,
+        children: Vec<String>,
+        mut later: Option<&mut Vec<Siblings>>,
+    ) {
         for name in children {
             if self.stopped {
                 break;
@@ -322,6 +369,13 @@ impl Walk {
                     Ok(_) => {
                         self.scope.update(b"nested");
                         frame(&mut self.scope, relative.as_bytes());
+                        if self.priority.iter().any(|p| {
+                            p == &relative
+                                || p.strip_prefix(&relative)
+                                    .is_some_and(|tail| tail.starts_with('/'))
+                        }) {
+                            self.skip("selected path enters a nested repository. Inspect it as a separate root");
+                        }
                         continue;
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -330,12 +384,23 @@ impl Walk {
                         continue;
                     }
                 }
-                self.visit(&path, &relative, depth + 1);
+                self.visit(&path, &relative, depth + 1, later.as_deref_mut());
             } else if meta.is_file() && text::eligible_name(&name) {
-                self.file(&path, &relative, meta.len());
+                if later.is_some() {
+                    // A directory can contain both the first and last
+                    // requested file. Apply budgets in request order across
+                    // directories, after ordinary admission at every leaf.
+                    let rank = self
+                        .priority
+                        .iter()
+                        .position(|p| p == &relative)
+                        .unwrap_or(self.priority.len());
+                    self.selected.push((rank, path, relative, meta.len()));
+                } else {
+                    self.file(&path, &relative, meta.len());
+                }
             }
         }
-        self.rules.pop();
     }
 
     fn file(&mut self, path: &Path, rel: &str, len: u64) {
@@ -348,7 +413,7 @@ impl Walk {
             self.skip("file size limit");
             return;
         }
-        if self.bytes + len as usize > MAX_BYTES {
+        if self.bytes + len as usize > self.max_bytes {
             self.skip("byte limit");
             self.stopped = true;
             return;
@@ -415,7 +480,7 @@ fn load(mut walk: Walk, prior: Option<&Cache>) -> Inputs {
 }
 
 fn select(root: &Path, max_files: usize) -> Walk {
-    ordered(root, max_files, vec![])
+    ordered(root, max_files, MAX_BYTES, vec![])
 }
 
 /// Put selected entries first in the initial metadata walk. Replay this
@@ -427,7 +492,17 @@ pub(crate) fn focused(
     cache: Cache,
     priority: &[String],
 ) -> (Snapshot, crate::model::Coverage) {
-    let walk = ordered(root, max_files, priority.to_vec());
+    budgeted(root, max_files, MAX_BYTES, cache, priority)
+}
+
+pub(crate) fn budgeted(
+    root: &Path,
+    max_files: usize,
+    max_bytes: usize,
+    cache: Cache,
+    priority: &[String],
+) -> (Snapshot, crate::model::Coverage) {
+    let walk = ordered(root, max_files, max_bytes, priority.to_vec());
     let limited = walk.stopped && !priority.is_empty();
     let order = priority.to_vec();
     let mut inputs = load(walk, Some(&cache));
@@ -440,15 +515,19 @@ pub(crate) fn focused(
     let mut current = snapshot::build(inputs, cache);
     current.priority = order;
     current.limited = limited;
+    current.byte_limit = (max_bytes != MAX_BYTES).then_some(max_bytes);
+    current.file_limit = Some(max_files);
     (current, scan)
 }
 
-fn ordered(root: &Path, max_files: usize, priority: Vec<String>) -> Walk {
+fn ordered(root: &Path, max_files: usize, max_bytes: usize, priority: Vec<String>) -> Walk {
     let mut scope = blake3::Hasher::new();
     frame(&mut scope, root.as_os_str().as_encoded_bytes());
     scope.update(&max_files.to_le_bytes());
+    scope.update(&max_bytes.to_le_bytes());
     let mut walk = Walk {
         priority,
+        selected: vec![],
         pending: vec![],
         inputs: Inputs::default(),
         rules: Vec::new(),
@@ -456,6 +535,7 @@ fn ordered(root: &Path, max_files: usize, priority: Vec<String>) -> Walk {
         bytes: 0,
         remaining: MAX_ENTRIES,
         max_files,
+        max_bytes,
         stopped: false,
     };
     let git = root.join(".git");
@@ -475,7 +555,30 @@ fn ordered(root: &Path, max_files: usize, priority: Vec<String>) -> Walk {
             }
         }
     }
-    walk.visit(root, "", 0);
+    let mut siblings = Vec::new();
+    walk.visit(
+        root,
+        "",
+        0,
+        (walk.priority.len() > 1).then_some(&mut siblings),
+    );
+    let mut selected = std::mem::take(&mut walk.selected);
+    let listing_stopped = std::mem::take(&mut walk.stopped);
+    selected.sort_by_key(|item| item.0);
+    for (_, path, relative, len) in selected {
+        walk.file(&path, &relative, len);
+        if walk.stopped {
+            break;
+        }
+    }
+    walk.stopped |= listing_stopped;
+    for part in siblings {
+        if walk.stopped {
+            break;
+        }
+        walk.rules = part.rules;
+        walk.children(&part.dir, &part.relative, part.depth, part.names, None);
+    }
     walk
 }
 
@@ -485,7 +588,12 @@ fn check_selection(
     snapshot: &Snapshot,
     retry: bool,
 ) -> Option<Vec<(usize, Input)>> {
-    let mut walk = ordered(root, max_files, snapshot.priority.clone());
+    let mut walk = ordered(
+        root,
+        max_files,
+        snapshot.byte_limit.unwrap_or(MAX_BYTES),
+        snapshot.priority.clone(),
+    );
     if Some(walk.scope.finalize()) != snapshot.scope
         || walk.inputs.coverage.skipped != 0
         || walk.pending.len() != snapshot.files.len()
@@ -516,10 +624,18 @@ pub fn consistent(root: &Path, max_files: usize, snapshot: &Snapshot) -> bool {
     }
     // A skipped candidate could have become eligible (e.g. binary to text).
     // Replay admission, including all failures, before trusting a partial scan.
-    let mut now = if snapshot.priority.is_empty() {
+    let mut now = if snapshot.byte_limit.is_none() && snapshot.priority.is_empty() {
         collect(root, max_files)
     } else {
-        load(ordered(root, max_files, snapshot.priority.clone()), None)
+        load(
+            ordered(
+                root,
+                max_files,
+                snapshot.byte_limit.unwrap_or(MAX_BYTES),
+                snapshot.priority.clone(),
+            ),
+            None,
+        )
     };
     now.files.sort_unstable_by(|a, b| a.path.cmp(&b.path));
     now.scope == snapshot.scope

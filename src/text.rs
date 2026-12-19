@@ -259,6 +259,20 @@ fn sensitive_segment(segment: &str, in_code: bool) -> bool {
     quoted || !empty_field(raw, &segment[at..], comma, in_code)
 }
 
+/// Declared prose may contain an inline assignment far from the start
+/// of a sentence. Code-specific type exceptions do not apply here.
+pub(crate) fn declaration_prose(s: &str) -> bool {
+    classify(s).is_ok()
+        && !s.match_indices(['=', ':']).any(|(at, _)| {
+            let prefix = s[..at].trim_end();
+            let key = prefix
+                .rsplit(|c: char| c.is_whitespace() || "({[,;\u{0060}".contains(c))
+                .next()
+                .unwrap_or_default();
+            sensitive_segment(&s[prefix.len() - key.len()..], false)
+        })
+}
+
 fn identifier(s: &str) -> bool {
     s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
         && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')

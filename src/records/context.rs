@@ -10,10 +10,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Preserve the newest account per explicitly bound alternative, within
 /// the latest continuous series on the same primary inputs. A plain report
-/// or a change of scope closes the series. Never revive a superseded check.
-fn active(records: &[Record]) -> impl Iterator<Item = &Record> {
+/// or a change of scope closes the series. Keep a still-failing peer
+/// visible beside a newer account of the very same decision.
+pub(super) fn active(records: &[Record]) -> impl Iterator<Item = &Record> {
     let mut heads = BTreeMap::new();
-    let mut options = BTreeSet::new();
+    let mut options = BTreeMap::new();
     records.iter().rev().filter(move |r| {
         let id = r.intent_id();
         let option = r
@@ -35,7 +36,8 @@ fn active(records: &[Record]) -> impl Iterator<Item = &Record> {
             *head = None;
             return false;
         }
-        options.insert((id, option))
+        let newest = *options.entry((id, option)).or_insert(*r);
+        newest.id == r.id || super::rechecks::outstanding(r, newest)
     })
 }
 
@@ -200,7 +202,7 @@ pub fn connect(
             continue;
         }
         // Prefer rechecks. Explicit ID retrieval keeps the entire history.
-        attached.sort_by_key(|c| c.standing != "recheck");
+        attached.sort_by_key(|c| super::reminder_rank(&c.standing, c.recheck.as_ref()));
         if attached.len() > 3 {
             coverage.note("linked report limit");
             // Keep rechecks first, then prefer goals still absent from
@@ -210,7 +212,13 @@ pub fn connect(
                 .into_iter()
                 .map(|c| {
                     let repeated = !visible.insert(c.foundations.intent.id.clone());
-                    ((c.standing != "recheck", repeated), c)
+                    (
+                        (
+                            super::reminder_rank(&c.standing, c.recheck.as_ref()),
+                            repeated,
+                        ),
+                        c,
+                    )
                 })
                 .collect::<Vec<_>>();
             ranked.sort_by_key(|(key, _)| *key);

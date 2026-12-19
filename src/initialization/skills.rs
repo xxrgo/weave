@@ -61,6 +61,8 @@ fn previous_release(name: &str, hash: blake3::Hash) -> bool {
             "520aa735748503bce0c0132a66f22286e0b06273adebddbc5a454badaeac0909",
         ],
         "weave-task" => &[
+            "89f53b6e144976c210f7fae019918e64b43bd4270ed2b93032d01936c674f458",
+            "19797ac674e5678f73e90a31b2939796cdf322826359528e35b10033718dbba4",
             "f7fd72fdb279cc195e7cc022ff1d28f3004ecbc44805a402a7f99f37b92ce382",
             "9b1e60291c0a554c0da2a6f98124b12dd10cc71cd17241761e7d5f468a674d64",
             "b5969251c4d4137a98e22f897483c57f8e3152e70d68963d1294c715b348048a",

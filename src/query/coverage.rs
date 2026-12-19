@@ -186,5 +186,11 @@ pub(super) fn inspect(s: &Snapshot, task: &Task, scope: &Scope) -> ScopeCoverage
     {
         detail.next=Some("Check the selected root and relative path. Use an admitted caller or source range if this area is excluded.".into())
     }
+    if detail.next.is_none()
+        && (s.coverage.excluded.contains_key("file limit")
+            || s.coverage.excluded.contains_key("byte limit"))
+    {
+        detail.next=Some("Prioritize related files with repeated --path, or widen this scan with --max-files and --max-mib. Remeasure if the snapshot changes.".into());
+    }
     detail
 }

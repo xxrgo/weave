@@ -63,12 +63,12 @@ pub fn change(project: &Project, add: Option<Record>, remove: Option<&str>) -> R
             records.push(record);
         }
         (None, Some(id)) => {
-            let previous = records.len();
-            records.retain(|r| r.id != id);
             ensure!(
-                records.len() + 1 == previous,
+                records.iter().filter(|r| r.id == id).count() == 1,
                 "provide one exact existing record ID"
             );
+            super::rechecks::forget(project, id, &records)?;
+            records.retain(|r| r.id != id);
         }
         _ => anyhow::bail!("expected one record operation"),
     }
@@ -77,9 +77,6 @@ pub fn change(project: &Project, add: Option<Record>, remove: Option<&str>) -> R
         records,
     })?;
     ensure!(bytes.len() <= MAX_BYTES, "record file would exceed limit");
-    if let Some(id) = remove {
-        super::rechecks::forget(project, id)?;
-    }
     atomic(&project.dir, NAME, &bytes)
 }
 

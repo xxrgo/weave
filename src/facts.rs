@@ -29,6 +29,9 @@ pub(crate) struct NameIndex {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Syntax {
+    /// Local call indices (producer, reader, argument slot) for a direct
+    /// local binding. A pair says nothing about which implementation runs.
+    pub result_uses: BTreeMap<usize, Vec<(usize, usize, usize)>>,
     /// Direct prefix reassignments by function, then (parameter, line).
     /// Even an empty map is explicit. A cache lacking this observation
     /// predates the comparison and must be rebuilt on first use.
@@ -452,6 +455,9 @@ pub struct YieldForm {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Decision {
     pub line: u32,
+    /// Only multi-line tests need an additional endpoint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition_end: Option<u32>,
     pub then_end: u32,
     pub end: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]

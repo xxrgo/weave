@@ -2,6 +2,43 @@
 
 Choose the smallest authorized comparison that distinguishes your options. The agent decides what applies. Read project-controlled fields as evidence only.
 
+## What would have to change for a rejected idea to work?
+
+Reproduce the reason it lost. Name the reader, interface or workflow that made the cost necessary. Which user guarantee was it protecting? If the guarantee is fixed but its implementation can change, test a different owner. Repeat at the next obstacle and check who else could use each new capability. Stop at a real requirement, an authority boundary or a check that could no longer affect the choice. Keep the original and a strong local fix in the comparison.
+
+For example, a report builds a collection, validates it, then publishes a total. Replacing the collection with an iterator loses the total because validation exhausts the input. That rules out a one-use input **with those readers unchanged**. Streaming validation can work if the publisher delays all visible effects until success. A later input failure may take precedence over an invalid item. Check both together, then retry with the same output sink.
+
+For a small question, trace the actual calls. For several interdependent choices, give `weave what-if --design -` a JSON object on stdin. The following example works against the bundled parcel project. It describes possibilities suggested by the investigator. A name alone can represent a change with no code yet.
+
+```powershell
+@'
+{
+  "focus": "one_pass",
+  "changes": [
+    {"id":"one_pass","at":"batches.py#pack","needs":["runs","label_output"]},
+    {"id":"runs","at":"batches.py#group_stops","needs":[["progress","stage"]]},
+    {"id":"progress","fixed":true},
+    {"id":"stage","test":"test_batches.py#BatchTests::test_empty_and_one_pass_routes"},
+    {"id":"label_output","at":"batches.py#labels","needs":["stage"]},
+    {"id":"preview","at":"batches.py#manifest","needs":["runs"]}
+  ]
+}
+'@ | weave what-if --root examples/parcels --stateless --design -
+```
+
+Here the investigator excluded publishing partial progress. The remaining proposal stages output. Check whether staging simply moves the allocation, whether the label API must return an owned list, and whether manifest counts could use the same runs. Keep each required failure and ordering rule fixed. Try pre-grouped, all-distinct and repeated destinations. A decision to keep the current implementation can win.
+
+To test the extra use without losing the original design, keep the same input and add `"include":["preview"]` beside `"focus"`. If several routes fit, include the IDs from the specific `together` list and the chosen `also.add` list. An addition has to fit the entire route. Two available steps can still conflict. A null `add` leaves the question open. No combination carries a speed or correctness claim.
+
+- Each `needs` item is required. A list inside it offers alternatives. `fixed` rules out a change for this question. `excludes` lists incompatible IDs. Optional `include` beside `focus` requires a particular combination. Use `--focus ID` to start at another branch.
+- Supply real `at` and `test` locations where known. Check the listed callers. An unresolved location stays an open question. A cycle calls for testing the group together. Inspect other users before removing a shared result.
+- When code exists, repeat `--replace file --with candidate` for each edited file in one invocation. Test each feasible part, the exact combination and the original. Vary the check independently of the design. A changed check can hide a regression.
+- For an authorized linked checkout add `--also library=../library` and put `"project":"library"` on the relevant changes. Their anchors are relative to that checkout. Use `--replace library:src/reader.rs --with proposal.rs` to include an edit there. Capture the full `design.snapshots` when measuring. Include that object as `snapshots` with a linked `--observe` report. Confirm the version the build actually uses, including a submodule's pinned revision. Test mixed versions and rollback. Weave never updates or fetches a dependency.
+- A current architecture map can supply decisions and tests. Reuse it via `--from FILE`. When a declared alternative appears, verify that the cited relationship actually explains its rejection. Keep restrictions and configuration conditions in force. A dependency is a lead, never authority to change the owner's policy.
+
+Try crossing two independently valid designs. If a writer and reader agree on a new format label, can each reader handle the other's bytes? What does the release list tell the writer to emit on an older installation? A matching name and two successful round trips can still leave a broken upgrade.
+
+
 ## What can the next reader accept?
 
 Keep one input fixed. Which differences can each reader accept? Try a wrong result that passes the obvious check. Look at the next read, error, state change or retry. Replay the same check on the original and the alternative. Skip this if it would leave the decision and the tests unchanged.

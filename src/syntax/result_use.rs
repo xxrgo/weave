@@ -7,6 +7,74 @@ use super::{
     work::{callee, field},
 };
 use crate::facts::{Handoff, MethodBinding, OutputUse};
+use std::collections::BTreeMap;
+
+/// One simple assignment in the function body. No fields, patterns,
+/// alternative bindings, nested scopes or compound declarations.
+pub(super) fn assigned<'s>(node: Node, body: usize, src: &'s str) -> Option<&'s str> {
+    let binding = node.parent()?;
+    let (statement, local) = match binding.kind() {
+        "let_declaration" if field(binding, "alternative").is_none() => {
+            (binding, field(binding, "pattern")?)
+        }
+        "assignment" | "variable_declarator" => {
+            let outer = binding.parent()?;
+            if !matches!(
+                outer.kind(),
+                "expression_statement" | "lexical_declaration" | "variable_declaration"
+            ) || only(outer)? != binding
+            {
+                return None;
+            }
+            (
+                outer,
+                field(binding, "left").or_else(|| field(binding, "name"))?,
+            )
+        }
+        _ => return None,
+    };
+    (statement.parent()?.id() == body
+        && local.kind() == "identifier"
+        && local.byte_range().len() <= 72)
+        .then(|| code(local, src))
+}
+
+/// Store only edges, never new source expressions. Keep the argument
+/// position for checking how the destination uses that particular input.
+pub(super) fn uses(
+    functions: &[crate::facts::Function],
+    locals: Vec<(usize, usize, &str)>,
+    try_statements: &std::collections::BTreeSet<(usize, usize)>,
+) -> BTreeMap<usize, Vec<(usize, usize, usize)>> {
+    let mut out = BTreeMap::<usize, Vec<_>>::new();
+    for (i, source, local) in locals {
+        let f = &functions[i];
+        if f.is_test
+            || f.calls.len() > 32
+            || f.writes.len() > 64
+            || f.writes.iter().filter(|(_, name)| name == local).count() != 1
+        {
+            continue;
+        }
+        for (reader, call) in f.calls.iter().enumerate().skip(source + 1) {
+            if call.region != 0
+                || call.deferred
+                || call.line <= f.calls[source].line
+                || !call.standalone
+                    && !call.assigned
+                    && !call.returned
+                    && !try_statements.contains(&(i, reader))
+                || call.named.is_some()
+            {
+                continue;
+            }
+            if let Some(slot) = call.args.iter().position(|v| v == local) {
+                out.entry(i).or_default().push((source, reader, slot));
+            }
+        }
+    }
+    out
+}
 
 fn call(n: Node, src: &str) -> Option<(String, u32)> {
     let f = callee(n)?;

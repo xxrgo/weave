@@ -898,6 +898,138 @@ impl Map {
     }
 }
 
+/// Keep the whole declared route in JSON. In compact text keep the
+/// endpoints, the independent reader and a visible count of omissions.
+pub(crate) fn print_objection(
+    out: &mut impl Write,
+    q: &crate::model::Reconsider,
+    change: Option<&str>,
+    entry: Option<&str>,
+) -> io::Result<()> {
+    let at = change.map_or(String::new(), |key| format!("{key} · "));
+    let message = qualified(
+        &format!(
+            "{} set aside “{}”",
+            q.decision,
+            compact(&q.alternative, 156)
+        ),
+        &q.when,
+        &q.bounds,
+    );
+    writeln!(out, "  Revisit  {at}{}", compact(&message, 480))?;
+    let mut chain = q.decision.clone();
+    let count = q.steps.len();
+    for (i, step) in q.steps.iter().enumerate() {
+        if count > 6 && i == 3 {
+            chain.push_str(&format!(" … {} links …", count - 5));
+        }
+        if count <= 6 || i < 3 || i + 2 >= count {
+            chain.push_str(&format!(" {} {}", step.relation, step.id));
+        }
+    }
+    if let Some(peer) = &q.peer {
+        chain.push_str(&format!(" ← {} ({})", peer.id, peer.relation));
+    }
+    writeln!(out, "    Declared  {}", compact(&chain, 420))?;
+    let warnings = q
+        .steps
+        .iter()
+        .chain(&q.peer)
+        .filter(|v| v.state != "reported" || v.conditional)
+        .collect::<Vec<_>>();
+    for point in warnings.iter().take(4) {
+        writeln!(
+            out,
+            "    Verify  {} · {}{}",
+            point.id,
+            point.state,
+            if point.conditional {
+                " · check active conditions"
+            } else {
+                ""
+            }
+        )?;
+    }
+    if warnings.len() > 4
+        || count > 6
+        || message.chars().count() > 480
+        || chain.chars().count() > 420
+    {
+        writeln!(
+            out,
+            "    See --json for all {} steps and {} checks or gaps.",
+            count,
+            warnings.len()
+        )?;
+    }
+    for point in q
+        .steps
+        .first()
+        .filter(|p| count > 1 && p.at.as_deref() != entry)
+        .into_iter()
+        .chain(q.steps.last())
+        .chain(&q.peer)
+    {
+        if let Some(at) = &point.at {
+            write!(out, "    Inspect  {at}")?;
+        } else if point.test.is_some() {
+            write!(out, "    Inspect  {}", point.id)?;
+        } else {
+            continue;
+        }
+        if let Some(test) = &point.test {
+            write!(out, " · test {test}")?;
+        }
+        writeln!(out)?;
+    }
+    if let Some(other) = &q.other {
+        let links = other
+            .steps
+            .iter()
+            .map(|step| step.id.as_str())
+            .collect::<Vec<_>>();
+        write!(out, "    Also verify  {}", compact(&links.join(" → "), 120))?;
+        if other
+            .steps
+            .iter()
+            .chain(&other.peer)
+            .any(|step| step.state == "changed")
+        {
+            write!(out, " · changed")?;
+        }
+        if other
+            .steps
+            .iter()
+            .chain(&other.peer)
+            .any(|step| step.conditional)
+        {
+            write!(out, " · check active conditions")?;
+        }
+        for point in other.steps.last().into_iter().chain(&other.peer) {
+            if let Some(at) = &point.at {
+                write!(out, " · {at}")?;
+            }
+            if let Some(test) = &point.test {
+                write!(out, " · test {test}")?;
+            }
+        }
+        writeln!(out)?;
+    }
+    if change.is_none() {
+        writeln!(
+            out,
+            "    Does this dependency explain the rejection? If so, keep the guarantee fixed and test changing both. Replay the original failure and check other readers."
+        )?;
+    }
+    if q.limited {
+        writeln!(
+            out,
+            "    Selected route only. Inspect the decision and remaining dependencies in the map."
+        )?;
+    }
+    Ok(())
+}
+
 /// The map has the full declarations. Ordinary tasks get a decision, the
 /// most useful check and one reason to follow the path further.
 pub(crate) fn print_context(
@@ -988,6 +1120,9 @@ pub(crate) fn print_context(
         writeln!(out, "  Declared target  {target}")?;
     } else if let Some(test) = c.contracts.iter().find_map(|v| v.declaration.tests.first()) {
         writeln!(out, "  Declared test  {test}")?;
+    }
+    if let Some(q) = &c.reconsider {
+        print_objection(out, q, None, Some(&c.entry))?;
     }
     for route in &c.routes {
         let restricted = route.steps.iter().any(|e| e.restricted);

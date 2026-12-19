@@ -849,3 +849,570 @@ fn a_rechecked_goal_still_participates_in_a_live_cross_goal_decision() {
     assert_eq!(first(&fresh)["standing"], "question");
     assert_eq!(first(&fresh)["affected"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn erasing_a_failed_peer_does_not_turn_an_older_pass_into_current_assurance() {
+    let dir = tempdir().unwrap();
+    let p = dir.path();
+    fs::write(p.join("jobs.py"), APP).unwrap();
+    fs::write(p.join("test_jobs.py"), CHECKS).unwrap();
+    let snap = get(p, &["setup"])["snapshot"].as_str().unwrap().to_owned();
+    let remember = |check: &str, test: &str| {
+        get(
+            p,
+            &[
+                "remember",
+                "keep the response",
+                "--at",
+                "jobs.py#send",
+                "--test",
+                test,
+                "--check",
+                check,
+                "--alternative",
+                "shorten the prefix",
+            ],
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let a = remember("compare the key", "test_jobs.py#test_send");
+    let one = mark(p, &a, "the key matched");
+    let b = remember("include the label", "test_jobs.py#test_drain");
+    let failed = get(
+        p,
+        &[
+            "recheck",
+            &b,
+            "--snapshot",
+            &snap,
+            "--failed",
+            "lost the label",
+        ],
+    );
+    let before = get(p, &["scan", "--anchor", "jobs.py#send"]);
+    assert_eq!(
+        first(&before)["connections"][0]["recheck"]["id"],
+        failed["id"]
+    );
+    get(p, &["forget", &b]);
+    for h in [
+        &first(&get(p, &["scan", "--anchor", "jobs.py#send"]))["connections"][0],
+        first(&get(p, &["ask", "--anchor", &a])),
+        first(&get(p, &["impact"])),
+    ] {
+        assert_eq!(h["standing"], "recheck", "{h}");
+        assert_eq!(h["recheck"]["id"], one["id"]);
+        assert_eq!(h["recheck"]["state"], "historical");
+        assert_eq!(h["recheck"]["result"], "passed");
+    }
+    let saved = get(p, &["memories"]);
+    let design = json!({"focus":"prefix","changes":[{"id":"prefix","at":"jobs.py#send","needs":["observer"]},
+        {"id":"observer","at":"test_jobs.py#test_send"}]});
+    let plan = run(p, &["what-if", "--design", "-"], &design.to_string());
+    assert!(
+        plan["design"]["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["revisit"] == json!([&a]))
+    );
+    assert_eq!(
+        first(&plan["before"])["connections"][0]["recheck"]["state"],
+        "historical"
+    );
+    assert!(!plan.to_string().contains("lost the label"));
+    assert_eq!(saved["records"][0]["original_state"], "unchanged");
+    assert_eq!(
+        saved["records"][0]["rechecks"][0]["observation"],
+        "the key matched"
+    );
+    assert_eq!(
+        get(p, &["status"])["agent_initialization"]["rechecked_records"],
+        0
+    );
+    let text = String::from_utf8(invoke(p, &["ask", "--anchor", &a], "").stdout).unwrap();
+    assert!(
+        text.contains("historical") && !text.contains("failed"),
+        "{text}"
+    );
+    for bytes in [checks(p), raw(p, "records.v1.json")] {
+        let data = String::from_utf8(bytes).unwrap();
+        for gone in [
+            &b,
+            failed["id"].as_str().unwrap(),
+            "lost the label",
+            "include the label",
+        ] {
+            assert!(!data.contains(gone));
+        }
+    }
+    assert_eq!(remember("include the label", "test_jobs.py#test_drain"), b);
+    assert_eq!(get(p, &["memories"])["records"][1]["rechecks"], json!([]));
+    get(p, &["forget", &b]);
+    fs::write(p.join("jobs.py"), APP.replace("return x", "return 1")).unwrap();
+    assert_eq!(first(&get(p, &["impact"]))["recheck"]["state"], "changed");
+    fs::write(p.join("jobs.py"), APP).unwrap();
+    assert_eq!(
+        first(&get(p, &["impact"]))["recheck"]["state"],
+        "historical"
+    );
+    let repeat = mark(p, &a, "the key matched");
+    assert_ne!(repeat["id"], one["id"]);
+    assert_eq!(repeat, mark(p, &a, "the key matched"));
+    assert_eq!(repeat["state"], "current");
+    none(&get(p, &["impact"]));
+    let compare = run(
+        p,
+        &[
+            "what-if",
+            "--scan",
+            "--anchor",
+            "jobs.py#send",
+            "--replace",
+            "jobs.py",
+        ],
+        &APP.replace("drain(x): return x", "drain(x): return 0"),
+    );
+    assert_eq!(
+        first(&compare["before"])["connections"][0]["recheck"]["state"],
+        "current"
+    );
+    assert_eq!(
+        first(&compare["after"])["connections"][0]["recheck"]["state"],
+        "baseline"
+    );
+    assert_eq!(get(p, &["memories"])["records"][0]["state"], "rechecked");
+    get(p, &["forget", &a]);
+    assert_eq!(get(p, &["memories"])["records"], json!([]));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&checks(p)).unwrap()["entries"],
+        json!([])
+    );
+}
+
+#[test]
+fn proposed_prerequisites_can_reach_a_check_added_after_the_original_decision() {
+    let d = tempdir().unwrap();
+    let p = d.path();
+    fs::write(p.join("jobs.py"), APP).unwrap();
+    fs::write(p.join("test_jobs.py"), CHECKS).unwrap();
+    fs::write(p.join("rule.txt"), "allow\nother\n").unwrap();
+    let snap = get(p, &["setup"])["snapshot"].as_str().unwrap().to_string();
+    let note = get(
+        p,
+        &[
+            "remember",
+            "delivery",
+            "--at",
+            "jobs.py#send",
+            "--test",
+            "test_jobs.py#test_send",
+        ],
+    );
+    let id = note["id"].as_str().unwrap();
+    get(
+        p,
+        &[
+            "recheck",
+            id,
+            "--snapshot",
+            &snap,
+            "--passed",
+            "tested in isolation",
+            "--at",
+            "rule.txt:1",
+        ],
+    );
+    let plan=json!({"focus":"update","changes":[{"id":"update","needs":["rule"]},{"id":"rule","at":"rule.txt:1"},{"id":"other","at":"rule.txt:2"}]}).to_string();
+    let run_plan = || run(p, &["what-if", "--design", "-"], &plan);
+    let got = run_plan();
+    assert_eq!(got["design"]["changes"][1]["revisit"], json!([id]));
+    assert!(got["design"]["changes"][0].get("revisit").is_none());
+    assert!(!got["design"].to_string().contains("tested in isolation"));
+    get(
+        p,
+        &[
+            "recheck",
+            id,
+            "--snapshot",
+            &snap,
+            "--passed",
+            "different test",
+            "--replace-support",
+        ],
+    );
+    assert!(run_plan()["design"]["changes"][1].get("revisit").is_none());
+}
+
+#[test]
+fn a_later_narrow_check_does_not_hide_an_outstanding_failure_on_the_same_choice() {
+    let tmp = tempdir().unwrap();
+    let p = tmp.path();
+    fs::write(p.join("jobs.py"), APP).unwrap();
+    fs::write(p.join("test_jobs.py"), CHECKS).unwrap();
+    let snap = get(p, &["setup"])["snapshot"].as_str().unwrap().to_owned();
+    let remember = |check: &str, option: &str| {
+        get(
+            p,
+            &[
+                "remember",
+                "retain labels",
+                "--at",
+                "jobs.py#send",
+                "--alternative",
+                option,
+                "--test",
+                "test_jobs.py#test_send",
+                "--check",
+                check,
+            ],
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let fail = |id: &str| {
+        get(
+            p,
+            &[
+                "recheck",
+                id,
+                "--snapshot",
+                &snap,
+                "--failed",
+                "lost a label",
+            ],
+        )
+    };
+    let unrelated = remember("complete", "other");
+    fail(&unrelated);
+    let a = remember("complete", "one");
+    fail(&a);
+    let b = remember("initial", "one");
+    let insist = || {
+        let view = get(p, &["scan", "--anchor", "jobs.py#send"]);
+        let rows = first(&view)["connections"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["record_id"], a);
+        assert_eq!(rows[0]["standing"], "recheck");
+        assert_eq!(rows[0]["recheck"]["result"], "failed");
+        assert_eq!(rows[1]["record_id"], b);
+    };
+    insist();
+    mark(p, &b, "one output agreed");
+    insist();
+    mark(p, &a, "all outputs agreed");
+    let view = get(p, &["scan", "--anchor", "jobs.py#send"]);
+    assert_eq!(first(&view)["connections"].as_array().unwrap().len(), 1);
+    assert_eq!(first(&view)["connections"][0]["record_id"], b);
+    get(p, &["forget", &a]);
+    let view = get(p, &["scan", "--anchor", "jobs.py#send"]);
+    assert_eq!(
+        first(&view)["connections"][0]["recheck"]["state"],
+        "current"
+    );
+    assert!(!view.to_string().contains("lost a label"));
+}
+
+#[test]
+fn restoring_a_source_in_a_preview_does_not_relabel_prior_evidence_as_the_baseline() {
+    let d = tempdir().unwrap();
+    let p = d.path();
+    fs::write(p.join("jobs.py"), APP).unwrap();
+    fs::write(p.join("test_jobs.py"), CHECKS).unwrap();
+    get(p, &["setup"]);
+    let r = get(
+        p,
+        &[
+            "remember",
+            "receipt",
+            "--at",
+            "jobs.py#send",
+            "--test",
+            "test_jobs.py#test_send",
+        ],
+    );
+    let id = r["id"].as_str().unwrap();
+    let receipt = mark(p, id, "both matched");
+    fs::write(
+        p.join("jobs.py"),
+        APP.replace("send(x): return x", "send(x): return 0"),
+    )
+    .unwrap();
+    let view = run(p, &["what-if", "--anchor", id, "--replace", "jobs.py"], APP);
+    assert_ne!(receipt["snapshot"], view["before"]["snapshot"]);
+    assert_eq!(receipt["snapshot"], view["after"]["snapshot"]);
+    assert_eq!(first(&view["after"])["recheck"]["state"], "prior");
+    assert!(
+        !first(&view["after"])["summary"]
+            .as_str()
+            .unwrap()
+            .contains("on the baseline")
+    );
+    assert_eq!(first(&get(p, &["impact"]))["record_id"], id);
+}
+
+#[test]
+fn a_failure_repeated_after_a_peer_pass_counts_again_without_changing_its_wording() {
+    let d = tempdir().unwrap();
+    let p = d.path();
+    fs::write(p.join("jobs.py"), APP).unwrap();
+    fs::write(p.join("test_jobs.py"), CHECKS).unwrap();
+    let snap = get(p, &["setup"])["snapshot"].as_str().unwrap().to_owned();
+    let add = |check: &str| {
+        get(
+            p,
+            &[
+                "remember",
+                "preserve receipt",
+                "--at",
+                "jobs.py#send",
+                "--test",
+                "test_jobs.py#test_send",
+                "--check",
+                check,
+            ],
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let a = add("key");
+    let b = add("label");
+    let fail = || {
+        get(
+            p,
+            &["recheck", &b, "--snapshot", &snap, "--failed", "lost label"],
+        )
+    };
+    let first = fail();
+    assert_eq!(fail(), first);
+    let pass = mark(p, &a, "key agreed");
+    let again = fail();
+    assert_ne!(again["id"], first["id"]);
+    assert_eq!(fail(), again);
+    let raw = String::from_utf8(checks(p)).unwrap();
+    assert!(raw.contains("\"historical\":true"));
+    get(p, &["forget", &b]);
+    let item = &get(p, &["memories"])["records"][0]["rechecks"][0];
+    assert_eq!(item["id"], pass["id"]);
+    assert_eq!(item["state"], "historical");
+    assert!(!String::from_utf8(checks(p)).unwrap().contains("lost label"));
+}
+
+#[test]
+fn an_added_source_at_a_different_revision_prevents_a_spurious_contradiction() {
+    let d = tempdir().unwrap();
+    let p = d.path();
+    fs::write(p.join("jobs.py"), APP).unwrap();
+    fs::write(p.join("test_jobs.py"), CHECKS).unwrap();
+    let rule = p.join("policy.txt");
+    fs::write(&rule, "full").unwrap();
+    get(p, &["setup"]);
+    let observe = |check: &str, result: &str| {
+        let id = get(
+            p,
+            &[
+                "remember",
+                "receipt",
+                "--at",
+                "jobs.py#send",
+                "--test",
+                "test_jobs.py#test_send",
+                "--check",
+                check,
+            ],
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        get(
+            p,
+            &[
+                "recheck",
+                &id,
+                "--snapshot",
+                &snapshot(p),
+                result,
+                check,
+                "--at",
+                "policy.txt:1",
+            ],
+        );
+        id
+    };
+    let a = observe("label", "--passed");
+    fs::write(&rule, "abbreviated").unwrap();
+    let b = observe("detail", "--failed");
+    get(p, &["forget", &b]);
+    fs::write(&rule, "full").unwrap();
+    assert_eq!(
+        first(&get(p, &["ask", "--anchor", &a]))["recheck"]["state"],
+        "current"
+    );
+}
+
+#[test]
+fn default_answers_keep_the_failure_ahead_of_its_historical_reminders() {
+    let d = tempdir().unwrap();
+    let p = d.path();
+    fs::write(p.join("jobs.py"), APP).unwrap();
+    fs::write(p.join("test_jobs.py"), CHECKS).unwrap();
+    let snapshot = get(p, &["setup"])["snapshot"].as_str().unwrap().to_owned();
+    let mut ids = (0..8)
+        .map(|n| {
+            get(
+                p,
+                &[
+                    "remember",
+                    "preserve receipt",
+                    "--at",
+                    "jobs.py#send",
+                    "--test",
+                    "test_jobs.py#test_send",
+                    "--check",
+                    &format!("case {n}"),
+                ],
+            )["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect::<Vec<_>>();
+    let failing = ids[..4].iter().max().unwrap().clone();
+    ids.retain(|id| id != &failing);
+    for id in ids {
+        mark(p, &id, "matched");
+    }
+    get(
+        p,
+        &[
+            "recheck",
+            &failing,
+            "--snapshot",
+            &snapshot,
+            "--failed",
+            "lost label",
+        ],
+    );
+    for answer in [
+        get(p, &["impact", "--limit", "1"]),
+        get(p, &["ask", "preserve receipt", "--limit", "1"]),
+    ] {
+        assert_eq!(first(&answer)["record_id"], failing);
+    }
+    assert_eq!(
+        first(&get(p, &["scan", "--anchor", "jobs.py#send"]))["connections"][0]["record_id"],
+        failing
+    );
+    let design = json!({"focus":"send","changes":[{"id":"send","at":"jobs.py#send"}]});
+    let plan = run(p, &["what-if", "--design", "-"], &design.to_string());
+    assert_eq!(plan["design"]["changes"][0]["revisit"][0], failing);
+    assert_eq!(plan["design"]["limited"], true);
+}
+
+#[test]
+fn peer_scope_uses_exact_decisions_revisions_and_attempt_order() {
+    let dir = tempdir().unwrap();
+    let p = dir.path();
+    fs::write(p.join("jobs.py"), APP).unwrap();
+    fs::write(p.join("test_jobs.py"), CHECKS).unwrap();
+    get(p, &["setup"]);
+    let add = |goal: &str, at: &str, test: &str, option: &str, site: Option<&str>| {
+        let mut args = vec![
+            "remember",
+            goal,
+            "--at",
+            at,
+            "--test",
+            "test_jobs.py#test_send",
+            "--check",
+            test,
+            "--alternative",
+            option,
+        ];
+        if let Some(location) = site {
+            args.extend(["--alternative-at", location]);
+        }
+        get(p, &args)["id"].as_str().unwrap().to_owned()
+    };
+    let remove_failure = |other: &str| {
+        get(
+            p,
+            &[
+                "recheck",
+                other,
+                "--snapshot",
+                &snapshot(p),
+                "--failed",
+                "same words",
+            ],
+        );
+        get(p, &["forget", other]);
+    };
+    let at = "jobs.py#send";
+    let alt = "jobs.py#drain";
+    let original = add("delivery", at, "short", "one", None);
+    let passed = mark(p, &original, "same words");
+    let insist = || {
+        assert_eq!(
+            first(&get(p, &["ask", "--anchor", &original]))["recheck"],
+            passed
+        )
+    };
+    for other in [
+        add("collection", at, "full", "one", None),
+        add("delivery", alt, "full", "one", None),
+        add("delivery", at, "full", "two", None),
+        add("delivery", at, "full", "one", Some(alt)),
+    ] {
+        remove_failure(&other);
+        insist();
+    }
+    let next = add("delivery", at, "full", "one", None);
+    fs::write(
+        p.join("jobs.py"),
+        APP.replace("send(x): return x", "send(x): return x+1"),
+    )
+    .unwrap();
+    remove_failure(&next);
+    fs::write(p.join("jobs.py"), APP).unwrap();
+    insist();
+    let other = add("delivery", at, "full", "one", None);
+    get(
+        p,
+        &[
+            "recheck",
+            &other,
+            "--snapshot",
+            &snapshot(p),
+            "--failed",
+            "same words",
+        ],
+    );
+    // A genuine repeat, even with identical text, must create a new observation.
+    let actual = mark(p, &original, "same words");
+    assert_ne!(actual["id"], passed["id"]);
+    get(p, &["forget", &other]);
+    assert_eq!(
+        first(&get(p, &["ask", "--anchor", &original]))["recheck"],
+        actual
+    );
+    let primary = add("send", at, "short", "route", Some(alt));
+    let latest = mark(p, &primary, "checked route");
+    let sibling = add("send", at, "full", "route", Some(at));
+    remove_failure(&sibling);
+    assert_eq!(
+        first(&get(p, &["ask", "--anchor", &primary]))["recheck"],
+        latest
+    );
+    let peer = add("send", at, "full", "route", Some(alt));
+    fs::write(p.join("irrelevant.txt"), "no change to dispatch").unwrap();
+    remove_failure(&peer);
+    assert_eq!(
+        first(&get(p, &["ask", "--anchor", &primary]))["recheck"]["state"],
+        "historical"
+    );
+}

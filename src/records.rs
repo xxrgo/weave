@@ -437,6 +437,18 @@ pub fn recall(
     recall_grouped(matching, &groups, snapshot, task, coverage, limit)
 }
 
+/// Prefer the actionable counterexample to a derivative reminder.
+pub(super) fn reminder_rank(standing: &str, r: Option<&crate::model::Recheck>) -> u8 {
+    if standing != "recheck" {
+        return 3;
+    }
+    match r {
+        Some(r) if r.result == "failed" && r.state == "current" => 0,
+        Some(r) if r.state == "historical" => 2,
+        _ => 1,
+    }
+}
+
 fn recall_grouped(
     matching: Vec<&Record>,
     groups: &[impact::Group],
@@ -474,7 +486,9 @@ fn recall_grouped(
                 .iter()
                 .map(|a| (&a.path, &a.selector, a.check, a.handoff_role()))
                 .collect::<Vec<_>>();
-            if !timed.insert((note.intent_id().0, &d.inputs, &d.measure, inputs)) {
+            if !timed.insert((note.intent_id().0, &d.inputs, &d.measure, inputs))
+                && !note.history.failed()
+            {
                 continue;
             }
         }
@@ -517,7 +531,7 @@ fn recall_grouped(
                 "record",
                 "reported",
                 format!(
-                    "A passing recheck was reported for “{}” on the current inputs.",
+                    "A pass was reported for the cited check of “{}” on matching inputs.",
                     note.goal
                 ),
                 "Inspect the reported result and test references before relying on it.",
@@ -539,6 +553,9 @@ fn recall_grouped(
         };
         if let Some(attempt) = resolved.recheck.as_ref().filter(|_| changed) {
             let reason = match attempt.state.as_str() {
+                "historical" => {
+                    "this historical pass covers only its own check. Test the full outcome again"
+                }
                 "unresolved" => {
                     coverage.note("recheck evidence unresolved");
                     "supporting evidence is unavailable"
@@ -633,6 +650,13 @@ fn recall_grouped(
             objection.push_str(
                 " Recheck history is unavailable. Re-establish the timing before relying on it.",
             );
+        } else if timing.is_some()
+            && resolved
+                .recheck
+                .as_ref()
+                .is_some_and(|r| r.state == "historical")
+        {
+            objection.push_str(" Re-establish the timing when checking the complete outcome.");
         } else if stale_timing && timing.is_some() {
             objection.push_str(
                 " A timing input changed. Re-establish the baseline before using the prior bound.",
@@ -657,7 +681,12 @@ fn recall_grouped(
             .finish(),
         );
     }
-    results.sort_by_key(|hit| (hit.standing != "recheck", hit.record_id.clone()));
+    results.sort_by_key(|hit| {
+        (
+            reminder_rank(&hit.standing, hit.recheck.as_ref()),
+            hit.record_id.clone(),
+        )
+    });
     results.truncate(limit);
     results
 }

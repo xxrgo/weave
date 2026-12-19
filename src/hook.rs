@@ -366,6 +366,14 @@ fn context(report: &Report) -> Option<String> {
             if hit
                 .recheck
                 .as_ref()
+                .is_some_and(|r| r.state == "historical") =>
+        {
+            "A historical pass covers only the cited check. Recheck the complete outcome before relying on it."
+        }
+        "reopen"
+            if hit
+                .recheck
+                .as_ref()
                 .is_some_and(|r| r.state == "current" && r.result == "failed") =>
         {
             "The latest reported check failed. Inspect the record and reproduce the failure before relying on this path."

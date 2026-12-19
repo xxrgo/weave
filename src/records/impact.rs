@@ -330,7 +330,7 @@ pub fn inspect(
         coverage.note("recorded anchor unresolved");
     }
     results.extend(groups.into_iter().map(|g| describe(g.shared, g.blocker)));
-    results.sort_by_key(|h| h.standing != "recheck");
+    results.sort_by_key(|h| super::reminder_rank(&h.standing, h.recheck.as_ref()));
     results.truncate(limit);
     results
 }

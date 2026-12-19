@@ -34,27 +34,31 @@ pub(super) fn supplied(g: &Graph<'_>, edge: Edge, site: Site, line: u32) -> Opti
 
 pub(super) fn next(g: &Graph<'_>, site: Site, line: u32, outcome: Option<bool>) -> Option<u32> {
     let fixed = outcome.zip(decision(g, site, line));
-    // Python elif clauses are siblings within a single if node. A true
-    // clause skips the remaining alternatives of its nearest enclosing if.
-    let chain_end = if matches!(fixed, Some((true, _)))
-        && g.family(site) == 1
-        && g.doc(site).line(line).starts_with("elif")
-    {
-        g.function(site)
-            .decisions
-            .iter()
-            .filter(|p| p.then_end < line && line <= p.end)
-            .map(|p| p.end)
-            .min()
-    } else {
-        None
-    };
-    g.function(site).guards.iter().copied().find(|&n| {
+    let f = g.function(site);
+    let parents = f
+        .decisions
+        .iter()
+        .filter(|p| p.line < line && line <= p.end);
+    f.guards.iter().copied().find(|&n| {
         if n <= line || !g.condition(site, n) {
             return false;
         }
         let Some((yes, d)) = fixed else { return true };
-        if n > d.then_end && chain_end.is_some_and(|end| n <= end) {
+        // Reaching a nested condition also selected an arm at every
+        // enclosing decision. An incompatible sibling is never next.
+        if parents.clone().any(|p| {
+            if d.end > p.end {
+                return false;
+            }
+            let in_then = d.end <= p.then_end;
+            if n <= p.end {
+                in_then && n > p.then_end
+            } else if in_then {
+                p.then_exits
+            } else {
+                p.else_exits
+            }
+        }) {
             return false;
         }
         let continues = if yes { !d.then_exits } else { !d.else_exits };

@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import tracemalloc
 
 
 def read_style(style):
@@ -356,6 +357,12 @@ def check_project_map(binary, root):
                  "        if committed:\n"
                  "            return value\n"
                  "    return None\n")
+    forward = ("def checkpoint(events):\n"
+               "    result = None\n"
+               "    for committed, value in events:\n"
+               "        if committed:\n"
+               "            result = value\n"
+               "    return result\n")
     router = "from journal.history import checkpoint\ndef decode(events): return checkpoint(events)\n"
     files = {
         "ui/restore.py": "from store.reader import resume\ndef reopen(events): return resume(events)\n",
@@ -397,27 +404,53 @@ def check_project_map(binary, root):
     redirected = ask("what-if", "--scan", *entry, "--replace", "codec/router.py",
                      body=router.replace("journal.history", "cache.history"))
     assert "preserve zero" not in json.dumps(redirected["after"].get("context"))
-    for code in (tail, backwards):
+    for code in (tail, backwards, forward):
         after = ask("what-if", "--scan", *entry, "--replace", "journal/history.py", body=code)["after"]
         assert after["context"]["routes"][0]["goals"][0]["state"] == "changed"
     assert ask("scan", *entry) == warm
 
-    # Execute only the three fixed functions above, never report text or user code.
+    # Exercise the public operation using the fixed implementations above.
+    # No text from Weave, the project directory or a report becomes code.
     def implementation(code):
         ns = {"__builtins__": {"reversed": reversed}}
         exec(code, ns)
-        return ns["checkpoint"]
-    reference, last, committed = map(implementation, (original, tail, backwards))
-    count = failures = 0
+        for name in ("codec/router.py", "store/reader.py", "ui/restore.py"):
+            _, body = files[name].split("\n", 1)
+            exec(body, ns)
+        return ns["reopen"]
+
+    def outcome(operation, events):
+        try:
+            return ("result", operation(events))
+        except (TypeError, ValueError, OSError) as error:
+            return ("error", type(error), error.args)
+
+    reference, last, committed, stream = map(implementation, (original, tail, backwards, forward))
+    count = failures = iterator_failures = 0
     for length in range(7):
         for events in itertools.product(((True, 0), (True, 2), (False, 4)), repeat=length):
             count += 1
-            expected = reference(events)
+            expected = next((events[i][1] for i in range(length - 1, -1, -1) if events[i][0]), None)
             failures += last(events) != expected
-            assert committed(events) == expected
+            assert reference(events) == committed(events) == stream(events) == expected
+            assert reference(iter(events)) == stream(iter(events)) == expected
+            iterator_failures += outcome(committed, iter(events)) != ("result", expected)
     assert failures > 0 and last(((True, 0), (False, 4))) != 0
+    assert iterator_failures == count
+    malformed = [(True,), (True, 2)]
+    error = outcome(reference, malformed)
+    assert error[:2] == ("error", ValueError) and outcome(stream, malformed) == error
+    assert outcome(committed, malformed) == ("result", 2)
+
+    def interrupted():
+        yield True, 0
+        raise OSError("torn record")
+
+    assert outcome(reference, interrupted()) == outcome(stream, interrupted()) == (
+        "error", OSError, ("torn record",))
     print(f"Recovery across three calls. Last-row reuse broke {failures}/{count} cases. "
-          f"Reverse committed lookup passed {count}/{count}.")
+          f"Reverse lookup passed {count} tuples, failed {iterator_failures} iterators and skipped a bad row. "
+          "A single forward pass preserved both forms and error behavior.")
 
 
 def check_conditional_policy(binary, root):
@@ -804,6 +837,147 @@ def check_batches(binary, root):
     print("Changing only pack reopened the earlier pass. Replaying the check exposed the error.")
 
 
+def check_composition(binary, root):
+    """A one-use source looks worse until both readers change. No code comes from a report."""
+    entry = ("from intake import collect\nfrom policy import validate\nfrom output import publish\n"
+             "def post(values, sink):\n"
+             "    items = collect(values)\n"
+             "    approved = validate(items)\n"
+             "    return publish(approved, sink)\n")
+    versions = {
+        "intake.py": ("def collect(values): return list(values)\n",
+                      "def collect(values): return iter(values)\n"),
+        "policy.py": (
+            "def validate(items):\n"
+            "    for v in items:\n"
+            "        if v < 0: raise ValueError('negative')\n"
+            "    return items\n",
+            "def validate(items):\n"
+            "    bad = False\n"
+            "    for v in items:\n"
+            "        if v < 0: bad = True\n"
+            "        yield v\n"
+            "    if bad: raise ValueError('negative')\n"),
+        "output.py": (
+            "def publish(items, sink):\n"
+            "    sink.append('opened')\n"
+            "    sink.append(sum(items))\n",
+            "def publish(items, sink):\n"
+            "    total = sum(items)\n"
+            "    sink.extend(('opened', total))\n"),
+    }
+    (root / "report.py").write_bytes(entry.encode())
+    (root / "case.txt").write_bytes(b"abort late with no output, then retry\n")
+    for name, (start, _) in versions.items():
+        (root / name).write_bytes(start.encode())
+
+    def ask(*args, data=None):
+        result = subprocess.run([binary, *args, "--json"], cwd=root,
+                                input=None if data is None else json.dumps(data).encode(),
+                                capture_output=True, env={**os.environ, "PATH": ""}, timeout=30, check=True)
+        return json.loads(result.stdout)
+
+    def program(flags, early=False):
+        ns = {}
+        for pair, selected in zip(versions.values(), flags, strict=True):
+            code = pair[selected]
+            if early:
+                code = code.replace("bad = True", "raise ValueError('negative')")
+            exec(code, ns)
+        exec(entry[entry.index("def post"):], ns)
+        return ns["post"]
+
+    def outcomes(post, rows, torn):
+        def source():
+            yield from rows
+            if torn:
+                raise OSError("torn")
+        sink = []
+        error = None
+        try:
+            post(source(), sink)
+        except (OSError, ValueError) as exc:
+            error = (type(exc), exc.args)
+        first = tuple(sink)
+        post(iter((1, 2)), sink)
+        return error, first, tuple(sink)
+
+    def expected(rows, torn):
+        # The input may fail after an invalid item. Reading the complete
+        # source has precedence. The sink is observable across a retry.
+        error = ((OSError, ("torn",)) if torn else
+                 (ValueError, ("negative",)) if min(rows, default=0) < 0 else None)
+        first = () if error else ("opened", sum(rows))
+        return error, first, first + ("opened", 3)
+
+    focus = ("--anchor", "report.py#post")
+    cold = ask("scan", "--stateless", *focus)
+    assert not (root / ".weave").exists()
+    assert {"input_call", "producer_call", "consumer_call"} <= {
+        s["role"] for s in cold["investigation"]["evidence"]}
+    state = ask("setup")
+    assert state["snapshot"] == cold["snapshot"]
+    plan = {"focus": "one_pass", "changes": [
+        {"id": "one_pass", "at": "intake.py#collect", "needs": ["validate_while_reading"]},
+        {"id": "validate_while_reading", "at": "policy.py#validate", "needs": [["delay", "undo"]]},
+        {"id": "delay", "at": "output.py#publish", "test": "case.txt"},
+        {"id": "undo", "fixed": True},
+        {"id": "preview", "needs": ["delay"]}]}
+    proposed = ask("what-if", "--design", "-", data=plan)
+    [route] = proposed["design"]["routes"]
+    assert route["together"] == ["delay", "one_pass", "validate_while_reading"]
+    assert route["also"][0]["id"] == "preview"
+    assert "after" not in proposed
+    cases = [(values, torn) for n in range(6)
+             for values in itertools.product((-1, 0, 2), repeat=n) for torn in (False, True)]
+    errors = {}
+    snapshots = set()
+    with tempfile.TemporaryDirectory() as folder:
+        for flags in itertools.product((0, 1), repeat=3):
+            args = []
+            for name, change in zip(versions, flags, strict=True):
+                if change:
+                    replacement = Path(folder) / name
+                    replacement.write_bytes(versions[name][1].encode())
+                    args += ["--replace", name, "--with", replacement]
+            if args:
+                pair = ask("what-if", "--scan", *focus, *args)
+                assert pair["before"]["snapshot"] == state["snapshot"]
+                snapshots.add(pair["after"]["snapshot"])
+            post = program(flags)
+            errors[flags] = sum(outcomes(post, *case) != expected(*case) for case in cases)
+    full = (1, 1, 1)
+    early = program(full, early=True)
+    assert len(snapshots) == 7 and state["snapshot"] not in snapshots
+    assert not errors[0, 0, 0] and not errors[full]
+    assert errors[1, 0, 0] and errors[1, 1, 0] and errors[1, 0, 1]
+    assert all(outcomes(early, *c) == expected(*c) for c in cases if not c[1])
+    missed = sum(outcomes(early, *c) != expected(*c) for c in cases)
+    assert missed and ask("scan", *focus)["snapshot"] == state["snapshot"]
+    # Include collection, validation, and the complete publication. This
+    # process owns the counter. Allocations before the call are excluded.
+    def peak(flags):
+        post = program(flags)
+        sink = []
+        samples = range(100_000)
+        tracemalloc.start()
+        try:
+            post(samples, sink)
+            high = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        assert sink == ["opened", 4_999_950_000]
+        return high
+
+    costs = [peak(flags) for flags in ((0, 0, 0), (0, 1, 1), full)]
+    print(f"Eight compositions on {len(cases)} inputs each. A one-use input alone broke "
+          f"{errors[1, 0, 0]} cases. Incremental validation left {errors[1, 1, 0]} errors. "
+          f"Deferring publication fixed them. Rejecting immediately lost {missed} input failures.")
+    print("Peak traced bytes for 100,000 readings including publication. "
+          f"Original {costs[0]}, new readers {costs[1]}, complete proposal {costs[2]}.")
+
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -815,6 +989,8 @@ def main():
         check_batches(args.binary.resolve(strict=True), Path(tmp))
     if args.batches:
         return
+    with tempfile.TemporaryDirectory() as tmp:
+        check_composition(args.binary.resolve(strict=True), Path(tmp))
     with tempfile.TemporaryDirectory() as tmp:
         check_discovery(args.binary.resolve(strict=True), Path(tmp))
     with tempfile.TemporaryDirectory() as tmp:

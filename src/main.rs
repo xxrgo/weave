@@ -97,7 +97,7 @@ enum Command {
         #[arg(long)]
         local_cli: bool,
     },
-    /// Compare today's evidence with a temporary source replacement. Writes nothing.
+    /// Explore a design or compare source replacements in memory. Writes nothing.
     WhatIf(preview::Request),
     /// Record a grounded outcome and any known architecture, behavior or reasoning.
     Remember(Box<Remember>),
@@ -300,8 +300,15 @@ impl Remember {
 
 #[derive(Args, Clone)]
 struct Selection {
+    /// Candidate files per root for this query only. Does not change the default index.
+    #[arg(long,value_parser=clap::value_parser!(u32).range(1..=150000))]
+    max_files: Option<u32>,
+    /// Source MiB per root for this query only. Larger scopes can use substantial memory.
+    #[arg(long,value_parser=clap::value_parser!(u32).range(1..=512))]
+    max_mib: Option<u32>,
     /// Read one snapshot-bound JSON observation on stdin (snapshot, at, calls,
     /// optional via, work {made,used}, branch {line,yes,no}, alternative, serial {total_us,part_us}).
+    /// With --also include snapshots for every measured root.
     #[arg(long, conflicts_with_all = ["serve", "paths"])]
     observe: bool,
     /// Restrict entry points to a relative file or directory. Repeat to compare areas.
@@ -312,7 +319,15 @@ struct Selection {
     metric: Option<String>,
 }
 impl Selection {
-    fn observation(&self, from: Option<&Path>) -> Result<Option<query::observed::Sample>> {
+    fn bytes(&self) -> usize {
+        self.max_mib
+            .map_or(workspace::MAX_BYTES, |n| (n as usize) << 20)
+    }
+    fn observation(
+        &self,
+        from: Option<&Path>,
+        linked: usize,
+    ) -> Result<Option<query::observed::Sample>> {
         use std::io::{IsTerminal, Read};
         if !self.observe {
             return Ok(None);
@@ -322,8 +337,11 @@ impl Selection {
             "reserve stdin for one JSON observation"
         );
         let mut bytes = Vec::new();
-        io::stdin().take(4097).read_to_end(&mut bytes)?;
-        ensure!(bytes.len() <= 4096, "observation exceeds 4096 bytes");
+        // Leave the ordinary allowance intact, including when each named
+        // project contributes a full ID and digest to the measured state.
+        let limit = 4096 + if linked == 0 { 0 } else { 160 * (linked + 1) };
+        io::stdin().take(limit as u64 + 1).read_to_end(&mut bytes)?;
+        ensure!(bytes.len() <= limit, "observation exceeds {limit} bytes");
         // Serde can also read a struct from a positional array. Only named
         // counts are meaningful here. Keep the typed parse to reject duplicates.
         let shape: serde_json::Value = serde_json::from_slice(&bytes)
@@ -400,6 +418,10 @@ impl From<Scan> for Ask {
     fn from(scan: Scan) -> Self {
         Self {
             task: String::new(),
+            max_files: scan
+                .selection
+                .max_files
+                .unwrap_or(workspace::DEFAULT_FILES as u32),
             scope: Some(scan.selection),
             from: scan.from,
             anchor: scan.anchor,
@@ -407,7 +429,6 @@ impl From<Scan> for Ask {
             serial_ms: scan.serial_ms,
             split_ms: scan.split_ms,
             limit: scan.limit,
-            max_files: workspace::DEFAULT_FILES as u32,
             branches: false,
             no_branches: true,
         }
@@ -735,7 +756,7 @@ fn investigate_again(root: &Path, ask: &Ask, previous: &mut Option<Resident>) ->
     let sample = ask
         .scope
         .as_ref()
-        .map(|s| s.observation(ask.from.as_deref()))
+        .map(|s| s.observation(ask.from.as_deref(), 0))
         .transpose()?
         .flatten();
     let task = match &ask.scope {
@@ -771,29 +792,47 @@ fn investigate_again(root: &Path, ask: &Ask, previous: &mut Option<Resident>) ->
     };
     let mut key = generation.key();
     let max_files = ask.max_files as usize;
-    let prepared = project
+    let max_bytes = ask
+        .scope
         .as_ref()
-        .filter(|_| warnings.is_empty() && max_files == workspace::DEFAULT_FILES);
-    let mut supplied = ask
-        .from
-        .as_deref()
-        .map(initialization::catalog::supplied)
-        .transpose()?;
-    let priority = selected_paths(&task);
-    let resident = previous.take().filter(|_| prepared.is_some());
+        .map_or(workspace::MAX_BYTES, Selection::bytes);
+    let prepared = project.as_ref().filter(|_| {
+        warnings.is_empty()
+            && max_files == workspace::DEFAULT_FILES
+            && max_bytes == workspace::MAX_BYTES
+    });
+    let mut supplied = if let Some(path) = &ask.from {
+        let mut map = initialization::catalog::supplied(path)?;
+        map.transient = true;
+        Some(map)
+    } else {
+        project.as_ref().map(|p| {
+            initialization::catalog::load(p).unwrap_or_else(|_| {
+                warnings.push("architecture map unavailable");
+                Default::default()
+            })
+        })
+    };
+    let mut priority = investigation_paths(&task, sample.as_ref());
+    if let Some(map) = &supplied {
+        map_paths(root, map, &task, &mut priority);
+    }
+    let resident = previous
+        .take()
+        .filter(|v| prepared.is_some() && v.snapshot.priority == priority);
     let evaluate_current = |s: &snapshot::Snapshot| {
-        if let Some(map) = &mut supplied {
-            map.transient = true;
+        if let Some(map) = supplied.as_mut().filter(|m| m.transient) {
             map.captured = query::atlas::contracts::capture(s, map);
         }
         evaluate(root, ask, &task, project.as_ref(), s, supplied.as_ref())
     };
-    let (snapshot, result) = if priority.is_empty() {
+    let (snapshot, result) = if priority.is_empty() && max_bytes == workspace::MAX_BYTES {
         checked_query(root, max_files, generation, resident, evaluate_current)
     } else {
         checked_selection(
             root,
             max_files,
+            max_bytes,
             generation,
             resident,
             &priority,
@@ -874,7 +913,43 @@ fn checked_query<T>(
     previous: Option<Resident>,
     evaluate: impl FnMut(&snapshot::Snapshot) -> T,
 ) -> (snapshot::Snapshot, Option<T>) {
-    checked_selection(root, max_files, generation, previous, &[], evaluate)
+    checked_selection(
+        root,
+        max_files,
+        workspace::MAX_BYTES,
+        generation,
+        previous,
+        &[],
+        evaluate,
+    )
+}
+
+fn investigation_paths(task: &Task, sample: Option<&query::observed::Sample>) -> Vec<String> {
+    let mut paths = selected_paths(task);
+    for path in sample.into_iter().flat_map(query::observed::Sample::paths) {
+        if !paths.iter().any(|p| p == path) {
+            paths.push(path.to_owned());
+        }
+    }
+    paths
+}
+
+fn map_paths(
+    root: &Path,
+    map: &query::atlas::catalog::Catalog,
+    task: &Task,
+    paths: &mut Vec<String>,
+) {
+    use query::atlas::decisions;
+    // A preliminary read only orders optional hints. Every finding and
+    // reported count still binds against the validated final selection.
+    let entry = paths
+        .first()
+        .filter(|_| paths.len() < 32 && decisions::needs_entry(map, task))
+        .map(|path| {
+            workspace::focused(root, 1, snapshot::Cache::new(), std::slice::from_ref(path)).0
+        });
+    decisions::prioritize(map, task, paths, entry.as_ref());
 }
 
 fn selected_paths(task: &Task) -> Vec<String> {
@@ -899,6 +974,7 @@ fn selected_paths(task: &Task) -> Vec<String> {
 fn checked_selection<T>(
     root: &Path,
     max_files: usize,
+    max_bytes: usize,
     generation: store::Generation,
     previous: Option<Resident>,
     priority: &[String],
@@ -914,7 +990,9 @@ fn checked_selection<T>(
         None
     };
     let current = updated.unwrap_or_else(|| {
-        if priority.is_empty() {
+        if max_bytes != workspace::MAX_BYTES {
+            workspace::budgeted(root, max_files, max_bytes, generation.entries(), priority).0
+        } else if priority.is_empty() {
             workspace::analyze(root, max_files, generation.entries())
         } else {
             workspace::focused(root, max_files, generation.entries(), priority).0
@@ -1028,6 +1106,12 @@ fn print_recheck(out: &mut impl Write, result: &model::Recheck) -> io::Result<()
         "  Reported {} · {} · {} · {}",
         result.result, result.id, result.state, result.observation
     )?;
+    if result.state == "historical" {
+        writeln!(
+            out,
+            "    Only the cited check passed. Recheck the complete outcome."
+        )?;
+    }
     for missing in &result.missing {
         writeln!(out, "    Unavailable  {missing}")?;
     }
@@ -1440,13 +1524,15 @@ fn run(cli: Cli) -> Result<()> {
         Command::WhatIf(request) => {
             let comparison = preview::compare(&root, request)?;
             let render = || {
+                let mut reports = vec![("Current checkout", &comparison.before)];
+                if !comparison.path.is_empty() {
+                    reports.push(("Proposed replacement", &comparison.after));
+                }
                 view::with_challenges(
-                    &[
-                        ("Current checkout", &comparison.before),
-                        ("Proposed replacement", &comparison.after),
-                    ],
+                    &reports,
                     &comparison.challenges,
                     comparison.replay_experiment.as_ref().map(|r| r.next),
+                    &comparison.design,
                 )
             };
             if cli.serve {
@@ -1457,8 +1543,17 @@ fn run(cli: Cli) -> Result<()> {
             } else if cli.json {
                 emit(&mut out, &comparison)?;
             } else {
+                if let Some(design) = &comparison.design {
+                    preview::print_design(&mut out, design)?;
+                    if comparison.before.coverage.scope.is_none() && comparison.path.is_empty() {
+                        return Ok(());
+                    }
+                }
                 writeln!(out, "Current checkout")?;
                 print_report(&mut out, &comparison.before)?;
+                if comparison.path.is_empty() {
+                    return Ok(());
+                }
                 writeln!(out, "\nHypothetical replacement · {}", comparison.path)?;
                 print_report(&mut out, &comparison.after)?;
                 writeln!(
@@ -1467,20 +1562,21 @@ fn run(cli: Cli) -> Result<()> {
                     comparison.withdrawn.len(),
                     comparison.added.len()
                 )?;
-                if let Some(replay) = &comparison.replay_experiment
-                    && let Some(at) = comparison
+                if let Some(replay) = &comparison.replay_experiment {
+                    if let Some(at) = comparison
                         .before
                         .investigation
                         .as_ref()
                         .and_then(|o| o.evidence.first())
-                {
-                    writeln!(
-                        out,
-                        "Original experiment  {}:{}  {}",
-                        model::compact(&at.path, 128),
-                        at.line,
-                        replay.next
-                    )?;
+                    {
+                        write!(
+                            out,
+                            "Original experiment  {}:{}  ",
+                            model::compact(&at.path, 128),
+                            at.line
+                        )?;
+                    }
+                    writeln!(out, "{}", replay.next)?;
                 }
                 for c in &comparison.challenges {
                     writeln!(

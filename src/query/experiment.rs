@@ -312,7 +312,7 @@ fn compare(
                     Comparison::Direct,
                     format!("{input} {other} passes its input directly. What does {producer} add?"),
                     format!(
-                        "{probe} Check input compatibility and compare both paths in isolation. Preserve output, errors and effects."
+                        "{probe} Check input compatibility and compare both paths in isolation. If {sink} needs the conversion, could it change too? Preserve output, errors and effects, including work moved to {other}."
                     ),
                     Some(dest),
                 ))
@@ -539,6 +539,52 @@ fn candidate(
     Some((priority, question))
 }
 
+/// Look for an existing control even if a finding has already identified
+/// a local improvement. Keep exact bindings, range and evidence budgets.
+pub(super) fn shortcut(
+    g: &Graph<'_>,
+    site: Site,
+    via: Option<Edge>,
+    task: &Task,
+) -> Option<Observation> {
+    let mut best = None;
+    let owner = via.map_or(site, |e| e.owner);
+    let owners = std::iter::once(owner).chain(
+        g.nearby_callers(site)
+            .take(if via.is_some() { 0 } else { routes::BREADTH })
+            .map(|e| e.owner),
+    );
+    let mut seen = std::collections::BTreeSet::new();
+    for owner in owners {
+        if !seen.insert(owner) || !routes::eligible(g, owner) {
+            continue;
+        }
+        let f = g.function(owner);
+        let Some(h) = &f.handoff else { continue };
+        if !matches!(h.output, OutputUse::Argument(_)) || f.calls.len() > routes::BREADTH {
+            continue;
+        }
+        let Some(index) = f
+            .calls
+            .iter()
+            .position(|c| c.name == h.producer.0 && c.line == h.producer.1)
+        else {
+            continue;
+        };
+        let edge = Edge { owner, index };
+        if via.is_some_and(|e| e != edge) {
+            continue;
+        }
+        if let Some(((Comparison::Direct, ..), q)) = candidate(g, edge, Some(site), task) {
+            if best.is_some() {
+                return None;
+            }
+            best = Some(q);
+        }
+    }
+    best
+}
+
 pub(super) fn attach(
     snapshot: &crate::snapshot::Snapshot,
     task: &Task,
@@ -559,9 +605,11 @@ pub(super) fn attach(
         report.investigation = Some(question);
         return;
     }
+    // A connection explains prior work. On an exact selection it does
+    // not replace the live comparison that could challenge that history.
     let strong = report.findings.iter().any(|h| {
         !matches!(h.kind.as_str(), "lookup" | "file" | "probe" | "area")
-            || !h.connections.is_empty()
+            || selected.is_none() && !h.connections.is_empty()
     });
     // Preserve broad finding priority and the lazy call index. A targeted
     // call comparison can still miss effects or a second use of the result.
@@ -584,6 +632,11 @@ pub(super) fn attach(
                 })
         })
     {
+        if let Some(site) = selected {
+            let g = Graph::new(snapshot);
+            report.investigation = super::choices::find(&g, Some(site), None, task)
+                .or_else(|| shortcut(&g, site, None, task));
+        }
         return;
     }
     let g = &Graph::new(snapshot);
@@ -600,6 +653,12 @@ pub(super) fn attach(
         if !fallback {
             return;
         }
+    }
+    if report.investigation.is_none()
+        && let Some(q) = super::choices::find(g, selected, None, task)
+    {
+        report.investigation = Some(q);
+        return;
     }
     if strong || report.findings.iter().any(|f| f.kind == "area") {
         return;

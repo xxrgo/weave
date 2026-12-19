@@ -10,7 +10,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-pub const EXTRACTOR: u32 = 43;
+pub const EXTRACTOR: u32 = 44;
 
 #[derive(Clone, Debug)]
 pub struct Input {
@@ -182,6 +182,8 @@ pub struct Snapshot {
     /// Selection policy for validation, never persisted.
     pub(crate) limited: bool,
     pub(crate) priority: Vec<String>,
+    pub(crate) byte_limit: Option<usize>,
+    pub(crate) file_limit: Option<usize>,
     /// Derived only on demand from these exact immutable documents.
     pub(crate) names: Arc<OnceLock<crate::facts::NameIndex>>,
     pub files: Vec<Arc<Document>>,
@@ -232,16 +234,27 @@ impl Snapshot {
         let mut next = Self::assemble(self.files, Coverage::default(), self.scope, reused, true);
         next.priority = self.priority;
         next.limited = self.limited;
+        next.byte_limit = self.byte_limit;
+        next.file_limit = self.file_limit;
         next
     }
 
     /// Reuse immutable observations, including any computed line offsets. Derive
     /// coverage from the original scan so a repair can clear a syntax warning.
     pub fn replacing(&self, index: usize, text: String, scan: Coverage) -> Self {
+        self.replacing_many(vec![(index, text)], scan)
+    }
+
+    /// Build just the final composition. No intermediate state has to
+    /// compile, fit the byte limit, or be a useful program by itself.
+    pub(crate) fn replacing_many(&self, changes: Vec<(usize, String)>, scan: Coverage) -> Self {
         let mut files = self.files.clone();
-        let input = Input::new(&files[index].path, text);
-        files[index] = Arc::new(Document::from_input(input, None));
-        Self::assemble(files, scan, None, self.files.len() - 1, true)
+        let reused = files.len() - changes.len();
+        for (index, text) in changes {
+            let input = Input::new(&files[index].path, text);
+            files[index] = Arc::new(Document::from_input(input, None));
+        }
+        Self::assemble(files, scan, None, reused, true)
     }
 
     fn assemble(
@@ -282,6 +295,8 @@ impl Snapshot {
         Self {
             priority: vec![],
             limited: false,
+            byte_limit: None,
+            file_limit: None,
             names: Arc::default(),
             files,
             coverage,
