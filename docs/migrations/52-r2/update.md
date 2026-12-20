@@ -1,0 +1,9 @@
+Update Weave in the active project to 52-r2, extractor 52. Preserve its current installation scope and permissions. Follow the project’s rules.
+
+1. Identify the checkout and normal chat directory. Inventory executable locations and hashes, running views, index generation and size, linked checkouts, skills for both hosts, instructions, overrides and hooks.
+2. Verify the target against a trusted release record or a verified source revision and locked build. For source builds, install the locked UI dependencies with `npm ci --ignore-scripts` and run `npm run check` before building with Cargo. The packaged CLI includes the Workbench. Check `weave guide project --json` for 52-r2, extractor 52, 100,000 candidate files and 536870912 each for bytes and graph_bytes.
+3. Use this build’s `weave guide migrate` for any executable replacement, older generation or shared index. A 52-r1 client can miss sources or reject a large graph even though both builds use generation 52. Coordinate readers first.
+4. Otherwise back up affected files outside the checkout and verify the copies. Preserve local edits and unrelated files. Keep the previous scope with `teach` for guidance alone, `setup` for the index, `setup --skills` for indexed skills or `setup --instructions` for a full installation. This revision changes no skills or hooks. Check each linked worktree separately.
+5. Verify a representative stateless scan against the source. For an indexed project, compare a prepared scan on the same anchor and check coverage, snapshot and graph size. Open the local map and follow a caller to its definition. Repeat setup at the same scope and check stability. If verification fails, restore the previous client and matching project state from the backup and retest.
+
+Report versions, checks, conflicts and recovery location. Preserve notebook identity and history. Do not change memory permissions, trust or hooks, edit application code, commit or push.

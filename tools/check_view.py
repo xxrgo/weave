@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from playwright.sync_api import sync_playwright
@@ -773,14 +774,182 @@ def _check_result_branches(exe, sample, work, page):
     assert not (project / ".weave").exists()
 
 
+def _check_system_graph(exe, work, page):
+    """Navigate real imports, including a same-name decoy and a changed binding."""
+    root = work / "system map"
+    for folder in ("entry", "billing", "store", "other"):
+        (root / folder).mkdir(parents=True)
+    (root / "entry/web.py").write_text(
+        "from billing.cart import total\ndef charge(x): return total(x)\n", encoding="utf-8")
+    (root / "store/items.py").write_text("def price(x): return x+1\n", encoding="utf-8")
+    (root / "other/items.py").write_text("def price(x): return x+2\n", encoding="utf-8")
+    cart = root / "billing/cart.py"
+    cart.write_text("from store.items import price\ndef total(x): return price(x)\n", encoding="utf-8")
+    page.set_viewport_size({"width": 1460, "height": 940})
+
+    def button(label):
+        return page.get_by_role("button", name=label, exact=True)
+
+    def settled():
+        page.wait_for_selector('.map-canvas .diagram[aria-busy="false"] .map-node')
+        assert "worker unavailable" not in page.locator(".map-caption").inner_text()
+
+    for mode, target, result in [("fresh", "store", "8"), ("prepared", "store", "8"), ("edited", "other", "9")]:
+        if mode == "prepared":
+            command(exe, root, "setup")
+            saved = (root / ".weave/graph.v1").read_bytes()
+        if mode == "edited":
+            cart.write_text(cart.read_text().replace("store.", "other."), encoding="utf-8")
+        # Independent check of the disposable example only. The product
+        # receives no expected outcome or trace and executes no project code.
+        assert subprocess.check_output(
+            [sys.executable, "-I", "-B", "-c",
+             "import sys;sys.path.insert(0,'.');from entry.web import charge;print(charge(7))"],
+            cwd=root, text=True).strip() == result
+        file = work / f"{mode}-map.html"
+        file.write_bytes(command(exe, root, "map", "--html", *(["--stateless"] if mode == "fresh" else [])))
+        page.goto(file.as_uri())
+        settled()
+        assert page.locator(".map-node").count() == 4
+        if mode == "fresh":
+            # A layer only changes the visible edges. A user looking at
+            # one endpoint must not lose their bearings or zoom level.
+            explorer = page.get_by_role("separator", name="Resize explorer")
+            nav = page.get_by_role("navigation", name="Project areas")
+            width = nav.bounding_box()["width"]
+            explorer.press("ArrowRight")
+            assert nav.bounding_box()["width"] == width + 16
+            explorer.press("Enter")
+            assert nav.bounding_box()["width"] == width
+            button("Zoom in").click()
+            page.locator(".map-plane").evaluate("p => Promise.allSettled(p.getAnimations().map(a=>a.finished))")
+            location = button("Path billing/").bounding_box()
+            button("Calls").click()
+            assert page.locator(".connection").count() == 0
+            assert button("Path billing/").bounding_box() == location
+            button("Calls").click()
+            assert page.locator(".connection").count() == 2
+            assert button("Path billing/").bounding_box() == location
+            button("Fit").click()
+        button("Path billing/").click()
+        button("Explore area").click()
+        settled()
+        assert button("Dependency " + target + "/").count() == 1
+        button("Call graph").click()
+        settled()
+        assert "billing/cart.py#total" in page.locator(".source-switch").inner_text()
+        assert button("Callee price").count() == 1
+        button("Callee price").click()
+        settled()
+        assert target + "/items.py#price" in page.locator(".source-switch").inner_text()
+        assert button("Caller total").count() == 1
+        page.go_back()
+        page.locator(".source-switch").filter(has_text="billing/cart.py#total").wait_for()
+        if mode == "fresh":
+            assert not (root / ".weave").exists()
+        else:
+            assert saved == (root / ".weave/graph.v1").read_bytes()
+
+    # A chosen callee can be outside the first page of neighbors. Trace
+    # should lead directly to that pair, with the whole context one step away.
+    (root / "entry/batch.py").write_text(
+        "".join(f"def helper_{n}(): return {n}\n" for n in range(14)) +
+        "def batch():\n" + "".join(f"    helper_{n}()\n" for n in range(14)), encoding="utf-8")
+    file = work / "neighbors.html"
+    file.write_bytes(command(exe, root, "map", "--stateless", "--html"))
+    page.goto(file.as_uri())
+    button("Open entry/").click()
+    button("Paths").click()
+    row = page.locator(".pm-record").filter(has_text="batch → helper_13")
+    row.locator("summary").click()
+    row.get_by_role("button", name="Trace this path").click()
+    settled()
+    assert button("Callee helper_13").count() == 1
+    assert page.locator(".map-node").count() == 2
+    page.reload()
+    settled()
+    assert button("Callee helper_13").count() == 1
+    button("All neighbors").click()
+    settled()
+    assert button("Next neighbors").is_enabled()
+    button("Next neighbors").click()
+    settled()
+    assert button("Callee helper_13").count() == 1
+
+
+def _check_large_graph(exe, engine):
+    """Opt-in real cache and Workbench test. Use an optimized executable."""
+    with tempfile.TemporaryDirectory(prefix="weave-scale-") as tmp:
+        root = Path(tmp) / "app"
+        # The index exceeds 128 MiB even though this source is much smaller.
+        for i in range(1800):
+            source = root / f"service{i//10:03}/source{i}.py"
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text("".join(
+                f"def cost_{i}_{k}(row):\n    value = read_{i}_{k}(row)\n"
+                f"    return value if value else 1\n\ndef read_{i}_{k}(row):\n    return row.value\n"
+                for k in range(125)), encoding="utf-8")
+        folder = root / "docs"
+        folder.mkdir()
+        for n in range(12001):
+            (folder / f"entry-{n:05}.md").write_bytes(b"Entry\n")
+
+        def report(*args):
+            return subprocess.check_output([exe, *args, "--root", root], timeout=180)
+
+        first = json.loads(report("setup", "--json"))
+        graph = root / ".weave/graph.v1"
+        size = graph.stat().st_size
+        assert 128 << 20 < size <= 512 << 20, size
+        warm = json.loads(report("status", "--json"))
+        assert warm["index_current"] and warm["snapshot"] == first["snapshot"]
+        assert warm["reused"] == 13801 and warm["calls"] == 225000
+        target = Path(tmp) / "large.html"
+        target.write_bytes(report("map", "--html"))
+        with sync_playwright() as playwright:
+            browser = getattr(playwright, engine).launch(headless=True)
+            page = browser.new_page(viewport={"width": 1500, "height": 960})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+
+            def jump(value):
+                page.keyboard.press("Control+k")
+                search = page.get_by_role("searchbox", name="Search areas or files")
+                search.fill(value)
+                search.press("Enter")
+
+            try:
+                page.goto(target.as_uri())
+                page.wait_for_selector('.diagram[aria-busy="false"] .map-node')
+                assert "225,000 paths" in page.locator(".pm-foot").inner_text()
+                assert page.locator(".map-node").count() < 181
+                jump("docs/entry-12000.md")
+                assert "docs/entry-12000.md" in page.locator(".records").inner_text()
+                jump("service179/")
+                page.get_by_role("button", name="Paths", exact=True).click()
+                page.get_by_role("searchbox", name="Filter Paths").fill("cost_1799_99")
+                page.locator(".pm-record summary").click()
+                page.get_by_role("button", name="Trace this path").click()
+                page.get_by_role("button", name="Callee read_1799_99").click()
+                assert "service179/source1799.py#read_1799_99" in page.locator(".source-switch").inner_text()
+                assert not errors, errors
+                print(engine, size, "bytes, full reuse, file 12,001 and call 225,000 reached.")
+            finally:
+                browser.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--sample", type=Path, default=Path(__file__).resolve().parents[1] / "examples/parcels")
     parser.add_argument("--screenshot", type=Path)
+    parser.add_argument("--large-graph", action="store_true",
+                        help="Run the 225,000-call scale test alone (use a release CLI and allow several GiB).")
     parser.add_argument("--engine", choices=("chromium", "firefox", "webkit"), default="chromium")
     args = parser.parse_args()
     exe = args.binary.resolve(strict=True)
+    if args.large_graph:
+        return _check_large_graph(exe, args.engine)
     build = subprocess.check_output(
         ["cargo", "test", "--offline", "--locked", "--test", "notebook_fixture",
          "--no-run", "--message-format=json"], cwd=Path(__file__).resolve().parents[1])
@@ -791,9 +960,10 @@ def main():
         browser = getattr(playwright, args.engine).launch(headless=True)
         page = browser.new_page(viewport={"width": 1440, "height": 1050})
         page.set_default_timeout(5000)
-        problems, requests = [], []
+        problems, requests, workers = [], [], set()
         page.on("pageerror", lambda e: problems.append(str(e)))
         page.on("request", lambda r: requests.append(r.url))
+        page.on("worker", lambda w: workers.add(w.url))
         try:
             demo(exe, args.sample.resolve(), Path(tmp), page, args.screenshot, owner_fixture)
             check_retained_navigation(owner_fixture, Path(tmp), page)
@@ -812,7 +982,11 @@ def main():
             _check_stage_challenges(exe, Path(tmp), page)
             _check_runtime_surface(exe, Path(tmp), page)
             _check_result_branches(exe, args.sample.resolve(), Path(tmp), page)
-            network = [url for url in requests if not url.startswith("file:")]
+            _check_system_graph(exe, Path(tmp), page)
+            # Chromium reports the local layout worker as a request. Only
+            # discount an actual worker created by an offline map.
+            assert workers and all(url.startswith("blob:null/") for url in workers), workers
+            network = [url for url in requests if not url.startswith("file:") and url not in workers]
             assert len(network) == 1 and network[0].startswith("http://127.0.0.1:"), network
             assert not problems, problems
             print(browser.browser_type.name, browser.version, "passed loopback, offline, responsive, source navigation,",

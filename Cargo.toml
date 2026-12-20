@@ -5,6 +5,14 @@ edition = "2024"
 description = "Local evidence and alternative paths for a coding task"
 publish = false
 include = [
+    "/build.rs",
+    "/package.json",
+    "/package-lock.json",
+    "/tsconfig.json",
+    "/ui/*.ts",
+    "/ui/*.tsx",
+    "/ui/*.css",
+    "/ui/build.mjs",
     "/src/**",
     "/tests/**",
     "/README.md",

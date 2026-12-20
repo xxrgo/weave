@@ -391,6 +391,8 @@ pub(crate) fn map(s: &Snapshot, layout: &Layout, selected: &[bool], out: &mut To
     }
     let index = Index::new(s);
     let mut budget = 500_000usize;
+    // Other language packs cannot spend the C++ navigation allowance.
+    let first = out.links.len();
     for file in 0..s.files.len() {
         let Some(record) = unit(s, file) else {
             continue;
@@ -398,7 +400,7 @@ pub(crate) fn map(s: &Snapshot, layout: &Layout, selected: &[bool], out: &mut To
         for (function, f) in record.functions.iter().enumerate() {
             let from = Site { file, function };
             for c in &f.calls {
-                if budget == 0 || out.links.len() >= LINKS {
+                if budget == 0 || out.links.len() - first >= LINKS {
                     out.skipped += 1;
                     continue;
                 }

@@ -56,6 +56,16 @@ pub(crate) struct Topology {
 /// considers outgoing calls and possible incoming calls to selected names.
 /// A name only schedules work. It never establishes a link.
 pub(crate) fn collect(g: &Graph<'_>, areas: &Layout, selected: &[bool]) -> Topology {
+    collect_with_limits(g, areas, selected, 1_048_576, 262_144)
+}
+
+fn collect_with_limits(
+    g: &Graph<'_>,
+    areas: &Layout,
+    selected: &[bool],
+    mut budget: usize,
+    links: usize,
+) -> Topology {
     let mut topology = Topology::default();
     let all = selected.iter().all(|v| *v);
     let mut targets = BTreeSet::new();
@@ -116,15 +126,16 @@ pub(crate) fn collect(g: &Graph<'_>, areas: &Layout, selected: &[bool]) -> Topol
             groups
                 .entry(areas.owners[file].as_str())
                 .or_insert_with(VecDeque::new)
-                .push_back((owner, first, 256usize));
+                .push_back((owner, first));
         }
     }
-    let mut budget = 131072usize;
+    // The queue gives each area and then each function a turn. A large
+    // function may use the remaining work once smaller callers finish.
     let mut queue = groups.into_values().collect::<VecDeque<_>>();
     while let Some(mut group) = queue.pop_front() {
-        let (owner, index, remaining) = group.pop_front().expect("only queued active groups");
+        let (owner, index) = group.pop_front().expect("only queued active groups");
         let count = g.function(owner).calls.len();
-        if budget == 0 || topology.links.len() >= 8192 || remaining == 0 {
+        if budget == 0 || topology.links.len() >= links {
             topology.skipped += (index..count).filter(|&i| interested(owner, i)).count();
         } else {
             budget -= 1;
@@ -158,7 +169,7 @@ pub(crate) fn collect(g: &Graph<'_>, areas: &Layout, selected: &[bool]) -> Topol
                 _ => {}
             }
             if let Some(next) = (index + 1..count).find(|&i| interested(owner, i)) {
-                group.push_back((owner, next, remaining - 1));
+                group.push_back((owner, next));
             }
         }
         if !group.is_empty() {
@@ -170,4 +181,31 @@ pub(crate) fn collect(g: &Graph<'_>, areas: &Layout, selected: &[bool]) -> Topol
         .links
         .sort_by(|a, b| (&a.from, a.line, &a.to).cmp(&(&b.from, b.line, &b.to)));
     topology
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_exhaustion_paths_give_later_areas_a_turn_and_count_omissions() {
+        let snapshot = crate::snapshot::fixture(&[
+            (
+                "a/first.py",
+                "def run():\n    ping()\n    ping()\n    ping()\ndef ping(): pass\n",
+            ),
+            (
+                "z/last.py",
+                "def check(): return rate()\ndef rate(): return 2\n",
+            ),
+        ]);
+        let graph = Graph::new(&snapshot);
+        let layout = Layout::new(&snapshot, &Default::default());
+        for (work, links) in [(2, 10), (10, 2)] {
+            let result = collect_with_limits(&graph, &layout, &[true, true], work, links);
+            assert_eq!(result.links.len(), 2);
+            assert_eq!(result.skipped, 2);
+            assert!(result.links.iter().any(|x| x.from == "z/last.py#check"));
+        }
+    }
 }

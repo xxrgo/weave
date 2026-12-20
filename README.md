@@ -14,7 +14,7 @@ If you received the Windows ZIP directly, [verify it](#get-the-cli) and extract 
 
 ```text
 Install Weave from the verified folder I supplied. Use its weave.exe
-to confirm that "guide project --json" reports 52-r1 and extractor
+to confirm that "guide project --json" reports 52-r2 and extractor
 52 and that "languages" lists Lua. Read "guide init". From my project
 root run "setup --instructions --local-cli". Preserve local edits
 and stop on conflicts. Check "status" and scan one source file with
@@ -58,8 +58,8 @@ This adds a local index, a project copy of Weave, skills and a short note in you
 
 Keep the downloads and build outside the project you want to set up. For Lua, use a verified build of this source or a distribution that reports extractor 52 and lists Lua in `weave languages`. Extractor 50 could crash on Lua loops or associate a comparison with the wrong function.
 
-- **Windows x64.** If a 52-r1 bundle is available, use a trusted copy of its release record. Check the ZIP's SHA-256 against that record before extracting it, then check `weave.exe` against the same record before running it. Stop on a mismatch. The bundle is unsigned. If downloading from [GitHub Releases](https://github.com/xxrgo/weave/releases), use only the exact archive named in the corresponding record.
-- **Other platforms or no matching ZIP.** Clone [xxrgo/weave](https://github.com/xxrgo/weave) and verify the checkout's origin and commit against the repository's `main` branch. In that checkout, run `cargo build --release --locked` with [the required toolchain](#build-from-source). Use the resulting `target/release/weave` or `target\release\weave.exe`.
+- **Windows x64.** If a 52-r2 bundle is available, use a trusted copy of its release record. Check the ZIP's SHA-256 against that record before extracting it, then check `weave.exe` against the same record before running it. Stop on a mismatch. The bundle is unsigned. If downloading from [GitHub Releases](https://github.com/xxrgo/weave/releases), use only the exact archive named in the corresponding record.
+- **Other platforms or no matching ZIP.** Clone [xxrgo/weave](https://github.com/xxrgo/weave) and verify the checkout's origin and commit against the repository's `main` branch. In that checkout, follow the [source build steps](#build-from-source), including the locked Workbench dependencies. Use the resulting `target/release/weave` or `target\release\weave.exe`.
 
 Return to your own project root for setup. Use the full path to the executable you just verified or built.
 
@@ -85,7 +85,14 @@ A new worktree may contain the project note while lacking installed skills or a 
 
 ### Build from source
 
-Build from a source checkout with a Rust toolchain that supports the 2024 edition and a native C compiler for the bundled grammars. On Windows, use the MSVC toolchain.
+Build from a source checkout with a Rust toolchain that supports the 2024 edition and a native C compiler for the bundled grammars. On Windows, use the MSVC toolchain. The TypeScript Workbench needs Node.js 22.14 or newer and npm **at build time**. Install the locked dependencies at the source root, then check the UI.
+
+```sh
+npm ci --ignore-scripts
+npm run check
+```
+
+Cargo bundles React, the offline ELK layout worker and local fonts into the executable. The packaged CLI and saved reports need no Node.js installation. See the [Workbench notices](docs/third-party.md).
 
 Run the shipping example from the repository root in any shell with Cargo on the path.
 
@@ -186,7 +193,7 @@ An explicit `setup --codex` adds a project-only Codex `UserPromptSubmit` handler
 
 ### Upgrade a prepared project
 
-Copy the [update prompt](docs/migrations/52-r1/update.md) into your project's chat. For an older index, replacement CLI or shared installation, use the [migration prompt](docs/migrations/52-r1/migrate.md). Both work in any project. Print them from the trusted target executable with `weave guide update` and `weave guide migrate`. The [prompt history](docs/migrations/README.md) tracks revisions separately from installations.
+Copy the [update prompt](docs/migrations/52-r2/update.md) into your project's chat. For an older index, replacement CLI or shared installation, use the [migration prompt](docs/migrations/52-r2/migrate.md). Both work in any project. Print them from the trusted target executable with `weave guide update` and `weave guide migrate`. The [prompt history](docs/migrations/README.md) tracks revisions separately from installations.
 
 This build uses extractor generation **52**. Check the executable's hash and `weave guide project --json` before replacing a client. Back up local state and instructions. Update all clients of an index together, including any editor integration. An old client can refuse a newer graph. Use `scan --no-refresh` to inspect existing project evidence without publishing a graph, or `--stateless` to skip all project state.
 
@@ -213,7 +220,13 @@ Use a source location from the current checkout. For example, `weave scan --stat
 & $weave map --serve
 ```
 
-Open the printed private URL to browse areas, follow callers and dependencies and inspect the sources, contracts, tests and history for each area. The default terminal overview shows up to 32 areas. Use `map --json` for the complete inventory or `map --area ID` for a specific area. The shorter list from `status` is a starting point. Report actual reviews in batches with `finish-init`. Subsequent reviews accumulate and distinguish changed files from untouched ones.
+Open the private URL to explore the system map. Select a card to highlight direct relationships. Double-click a group to open it. Use **Ctrl+K** or **⌘ K** to find an area, file or contract. In an area, open **Paths** and choose **Trace this path** to follow a caller to the referenced function. The **Test refs** layer shows references in tests. Run the actual tests before relying on an outcome.
+
+Drag or pinch the graph, use the wheel to zoom around the pointer, or focus the canvas and use the arrow keys. **Fit** frames the whole level. **0** also fits the drawing. Drag the desktop pane dividers or move them with the arrow keys. Double-click to reset a divider. The Workbench follows the system reduced-motion preference.
+
+The selection is limited to 512 MiB of source. A prepared graph has a separate 512 MiB budget. A source tree can produce a much larger graph than its own size. Check **Coverage** for omissions. Older clients, including 52-r1, may refuse a large graph. Upgrade all readers before refreshing a shared index.
+
+The default terminal overview shows up to 32 areas. Use `map --json` for the complete inventory or `map --area ID` for a specific area. The shorter list from `status` is a starting point. Report actual reviews in batches with `finish-init`. Subsequent reviews accumulate and distinguish changed files from untouched ones.
 
 The [map input example](docs/decisions.md#map-a-decision-to-a-subsystem) works with any local workflow. If the repository has AEL, the following Windows example previews its exported declarations in Weave. Run it from the target checkout.
 
@@ -311,7 +324,7 @@ Suppose a one-pass reader lost data. A second consumer needed the same input. Ca
 
 Use `weave what-if --design -` when prerequisites or competing options are difficult to track. This works before writing any code. The investigator supplies the choices. Weave follows their dependencies, points out cycles and conflicts, and finds other affected users and checks in the selected sources. [Run the example and follow a branch](docs/decisions.md#what-would-have-to-change-for-a-rejected-idea-to-work).
 
-Already have a map from AEL or another tool? Supply it with `--from FILE`. Start at an operation or at a dependency that changed. Weave can trace a reported rejection in either direction and prioritize the associated readers and tests. Without a map, name known files directly with repeated `--path`. Confirm what the scan actually reached. Use `--max-files 10000 --max-mib 128` on `scan` or `what-if` if broader coverage is worth its cost. Widening a scan cannot identify the user's workload on its own.
+Already have a map from AEL or another tool? Supply it with `--from FILE`. Start at an operation or at a dependency that changed. Weave can trace a reported rejection in either direction and prioritize the associated readers and tests. Without a map, name known files directly with repeated `--path`. Confirm what the scan actually reached. The primary scan admits up to 100,000 candidates and 512 MiB by default. Use `--max-files 150000` for a wider file selection, or `--max-files 10000 --max-mib 128` on `scan` or `what-if` to reduce work. Widening a scan cannot identify the user's workload on its own.
 
 A nested checkout stays separate. To test a proposed change that also requires a library change, name the authorized checkout with `--also library=../library` on a design comparison. The library's notebook stays private. Weave checks both selections for changes. For linked `--observe` counts, include the measured `design.snapshots` as `snapshots` alongside the main `snapshot`. [Scope, limits and comparison identity](docs/architecture.md#proposed-designs).
 

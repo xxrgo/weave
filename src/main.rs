@@ -504,7 +504,7 @@ struct Ask {
     #[arg(long,default_value_t=2,value_parser=clap::value_parser!(u8).range(1..=5))]
     limit: u8,
     /// Stop after reading this many source files.
-    #[arg(long,default_value_t=workspace::DEFAULT_FILES as u32,value_parser=clap::value_parser!(u32).range(1..=20000))]
+    #[arg(long,default_value_t=workspace::DEFAULT_FILES as u32,value_parser=clap::value_parser!(u32).range(1..=150000))]
     max_files: u32,
 }
 
@@ -2164,7 +2164,8 @@ fn run(cli: Cli) -> Result<()> {
                     &serde_json::json!({"schema":SCHEMA,"topic":topic,"guide":guide,
                         "prompt_revision":initialization::PROMPT_REVISION,
                         "extractor":snapshot::EXTRACTOR,"read_only_scan":true,
-                        "limits":{"files":workspace::DEFAULT_FILES,"file_bytes":workspace::MAX_FILE_BYTES,"bytes":workspace::MAX_BYTES}}),
+                        "limits":{"files":workspace::DEFAULT_FILES,"file_bytes":workspace::MAX_FILE_BYTES,
+                            "bytes":workspace::MAX_BYTES,"graph_bytes":store::MAX_INDEX}}),
                 )?;
             } else {
                 out.write_all(guide.as_bytes())?;

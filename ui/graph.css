@@ -1,0 +1,437 @@
+/* Graph and its keyboard-equivalent outline */
+#surface {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  min-width: 0;
+  position: relative;
+}
+.diagram {
+  position: relative;
+  flex: 1;
+  touch-action: none;
+  min-height: 0;
+  min-width: 0;
+  user-select: none;
+  overflow: hidden;
+  cursor: grab;
+  background: var(--canvas);
+}
+.diagram.dragging {
+  cursor: grabbing;
+}
+.plane {
+  transform-origin: 0 0;
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.wires {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  fill: none;
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.wire {
+  stroke: var(--wire);
+}
+.wire.subtle {
+  stroke-dasharray: 4 4;
+}
+.wire.text {
+  stroke-dasharray: 1 4;
+}
+.edge {
+  position: absolute;
+  padding: 0 5px;
+  background: var(--canvas);
+  transform: translate(-50%, -50%);
+  color: var(--muted);
+  text-align: center;
+  font-size: 11.5px;
+  line-height: 20px;
+  white-space: nowrap;
+  z-index: 1;
+}
+.edge:hover,
+.edge.hot {
+  color: var(--fg);
+}
+.edge:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.node {
+  position: absolute;
+  border: 1px solid var(--rim);
+  border-radius: 3px;
+  background: var(--node);
+  color: var(--fg);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 4px;
+  padding: 9px 13px;
+  line-height: 1.35;
+}
+.node:hover {
+  border-color: var(--muted);
+}
+.node .type {
+  font-size: 11.5px;
+  gap: 6px;
+  color: var(--tone);
+}
+.node .type .ref {
+  font: 11px var(--mono);
+  color: var(--muted);
+  margin-left: auto;
+}
+.node .symbol {
+  font: 600 14px/1.3 var(--mono);
+  overflow-wrap: anywhere;
+  letter-spacing: -0.16px;
+  text-wrap: balance;
+}
+.node .phrase {
+  font-weight: 500;
+  font-size: 13px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.node .sub {
+  color: var(--muted);
+  font: 11.5px/1.25 var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.node .lines {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  flex: none;
+}
+.node.multiline .lines {
+  -webkit-line-clamp: 2;
+}
+.node.multiline {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  gap: 2px;
+}
+.node .sub,
+.node .type {
+  flex: none;
+}
+.node[data-revision] {
+  border-style: dashed;
+}
+.node[data-text] {
+  border-style: dotted;
+}
+.node[data-change] {
+  border-color: var(--changed);
+}
+.node:focus-visible {
+  outline-offset: 5px;
+}
+.dim {
+  opacity: 0.27;
+}
+.dim:hover,
+.dim:focus-visible {
+  opacity: 1;
+}
+.legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 10px 14px 16px;
+  gap: 8px 17px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.legend .line {
+  gap: 6px;
+}
+.legend i {
+  color: var(--wire);
+  width: 22px;
+  border-top: 1px solid;
+}
+.legend .subtle {
+  border-top-style: dashed;
+}
+.legend .text {
+  border-top-style: dotted;
+}
+.edge.dot-link {
+  background: transparent;
+  width: 18px;
+  height: 24px;
+  padding: 0;
+}
+.edge.dot-link::after {
+  content: '';
+  display: block;
+  width: 5px;
+  height: 5px;
+  margin: auto;
+  border-radius: 50%;
+  background: var(--wire);
+}
+.edge.dot-link:hover::after {
+  background: var(--fg);
+}
+.edge.tight {
+  font-size: 10.5px;
+  padding: 0 1px;
+}
+.compact .node {
+  padding: 5px 8px;
+  gap: 2px;
+}
+.compact .node .type,
+.compact .node .sub {
+  font-size: 11.5px;
+}
+.compact .node .type {
+  gap: 5px;
+}
+.compact .node .symbol {
+  font-size: 13px;
+}
+.compact .node .phrase {
+  font-size: 12.5px;
+}
+.compact .node.multiline .lines {
+  -webkit-line-clamp: 2;
+}
+.compact .node .ref {
+  display: none;
+}
+.compact .node .sub {
+  flex: none;
+}
+.compact .node.short-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0 9px;
+}
+.short-row .lines {
+  text-align: left;
+  flex: 1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  display: block;
+}
+.short-row .type span {
+  display: none;
+}
+.short-row .sub {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.compact .node[data-change] .type span:first-of-type::after {
+  content: ' · ' attr(data-state);
+}
+.compact .node .type span:first-of-type {
+  font-size: 11px;
+}
+
+.diagram {
+  --grid: 19px;
+  --offset: 0px 0px;
+  background-color: var(--canvas);
+  background-image: radial-gradient(circle, var(--grid-line) 0.8px, transparent 1px);
+  background-position: var(--offset);
+  background-size: var(--grid) var(--grid);
+  outline-offset: -2px;
+}
+.plane.smooth {
+  transition: transform 0.22s var(--ease);
+}
+.connection {
+  color: var(--wire);
+  opacity: 1;
+  transition:
+    opacity 0.16s,
+    color 0.14s;
+}
+.connection.hot {
+  color: var(--highlight);
+}
+.connection.restricted {
+  color: var(--changed);
+}
+.connection .wire {
+  stroke: currentColor;
+  transition: stroke-width 0.14s;
+}
+.connection.hot .wire {
+  stroke-width: 1.7;
+}
+.arrow {
+  fill: currentColor;
+}
+.hit {
+  stroke: transparent;
+  stroke-width: 15px;
+  pointer-events: stroke;
+  cursor: pointer;
+  fill: none;
+}
+.pulse-path {
+  stroke: var(--accent);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-dasharray: 0.08 1;
+  animation: traverse 0.62s var(--ease) both;
+  pointer-events: none;
+}
+.restricted .pulse-path {
+  stroke: var(--changed);
+}
+@keyframes traverse {
+  from {
+    stroke-dashoffset: 0.09;
+  }
+  to {
+    stroke-dashoffset: -1;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pulse-path {
+    display: none;
+  }
+}
+.diagram .node,
+.diagram .edge {
+  transition:
+    opacity 0.16s,
+    color 0.15s,
+    border-color 0.15s,
+    background-color 0.15s,
+    box-shadow 0.15s;
+}
+.diagram .node {
+  border-color: color-mix(in srgb, var(--tone) 66%, var(--rim));
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--tone) 3%, var(--node));
+  gap: 3px;
+  text-align: left;
+  letter-spacing: -0.01em;
+  box-shadow: 0 2px 4px var(--shadow);
+}
+.diagram .node:hover,
+.diagram .node.hot {
+  border-color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 10%, var(--node));
+}
+.diagram .node[aria-pressed='true'] {
+  border-color: var(--tone);
+  box-shadow:
+    0 0 0 2px var(--canvas),
+    0 0 0 3px var(--tone),
+    0 3px 9px var(--shadow);
+}
+.diagram .node .symbol {
+  letter-spacing: -0.025em;
+  font-weight: 570;
+}
+.diagram .node .type {
+  font-weight: 520;
+}
+.node-mark {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 1.4px solid currentColor;
+  border-radius: 2px;
+  position: relative;
+}
+.node-mark[data-glyph='code'],
+.node-mark[data-glyph='call'] {
+  border: 0;
+  width: 15px;
+  height: 14px;
+}
+.node-mark[data-glyph='code']::before,
+.node-mark[data-glyph='call']::before {
+  content: '</>';
+  position: absolute;
+  top: 0;
+  left: 0;
+  font: 600 10px/14px var(--mono);
+  letter-spacing: -1.5px;
+}
+.node-mark[data-glyph='call']::before {
+  content: '↳';
+  font-size: 14px;
+}
+.node-mark[data-glyph='guard'] {
+  transform: rotate(45deg);
+  border-radius: 1px;
+  width: 9px;
+  height: 9px;
+}
+.node-mark[data-glyph='test'],
+.node-mark[data-glyph='aim'] {
+  border-radius: 100%;
+  box-shadow: inset 0 0 0 2px var(--node);
+  background: currentColor;
+}
+.diagram .edge {
+  font-weight: 500;
+  padding: 0 5px;
+  border-radius: 2px;
+}
+.diagram .edge.hot {
+  font-weight: 570;
+}
+.map-plane .connection {
+  animation: appear 0.18s var(--ease);
+}
+.diagram .connection.dim {
+  opacity: 0.16;
+}
+.diagram .node.dim {
+  opacity: 0.34;
+}
+.diagram .node.dim:hover,
+.diagram .node.dim:focus-visible {
+  opacity: 1;
+}
+.diagram .node[data-revision] {
+  border-style: dashed;
+}
+.diagram .node[data-text] {
+  border-style: dotted;
+}
+.diagram .node[data-change] {
+  border-color: var(--changed);
+}
+.diagram .node.short-row {
+  gap: 6px;
+}
+.diagram .compact .node {
+  gap: 2px;
+}

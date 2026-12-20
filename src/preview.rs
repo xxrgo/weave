@@ -1160,7 +1160,7 @@ pub fn compare(root: &Path, request: Request) -> Result<Comparison> {
     let other_files = request
         .selection
         .max_files
-        .map_or(256.min(workspace::DEFAULT_FILES / count), |n| {
+        .map_or(256.min(12_000 / count), |n| {
             (n as usize).min(150_000.max(4 * n as usize) / count)
         });
     // A wider primary checkout must not multiply the linked-project allowance.
@@ -1168,7 +1168,8 @@ pub fn compare(root: &Path, request: Request) -> Result<Comparison> {
         .selection
         .max_mib
         .map_or(256 << 20, |_| (4 * max_bytes).max(256 << 20));
-    let other_bytes = max_bytes.min(linked_budget / count);
+    let per_root = request.selection.max_mib.map_or(128 << 20, |_| max_bytes);
+    let other_bytes = per_root.min(linked_budget / count);
     let design = if let Some(input) = plan {
         for (name, dir) in &roots {
             let edit = edits.remove(name).unwrap_or_default();

@@ -9,7 +9,8 @@ use std::{
     time::Duration,
 };
 
-const TEMPLATE: &str = include_str!("workbench.html");
+const TEMPLATE: &str = include_str!(concat!(env!("OUT_DIR"), "/workbench.html"));
+const PROJECT: &str = include_str!(concat!(env!("OUT_DIR"), "/project.html"));
 
 pub fn render(reports: &[(&str, &Report)]) -> Result<String> {
     with_challenges(reports, &[], None, ())
@@ -31,26 +32,59 @@ pub fn with_challenges(
         "replay_experiment": replay_experiment,
         "design": design,
     });
-    embed(&data)
+    embed(TEMPLATE, &data)
 }
 
 pub(crate) fn project_map(map: &impl serde::Serialize) -> Result<String> {
-    embed(&json!({"project_map":map}))
+    #[derive(serde::Serialize)]
+    struct Data<'a, T> {
+        project_map: &'a T,
+    }
+    embed(PROJECT, &Data { project_map: map })
 }
 
-fn embed(data: &serde_json::Value) -> Result<String> {
-    // HTML parses raw script data before the JSON decoder runs.
-    let payload = serde_json::to_string(&data)?
-        .replace('&', "\\u0026")
-        .replace('<', "\\u003c")
-        .replace('>', "\\u003e")
-        .replace('\u{2028}', "\\u2028")
-        .replace('\u{2029}', "\\u2029");
+// The HTML parser sees raw script data before JSON decoding. Escape each
+// string as it is serialized, including keys. A large map never needs an
+// intermediate tree of JSON values or successive copies of its payload.
+struct ScriptData;
+impl serde_json::ser::Formatter for ScriptData {
+    fn write_string_fragment<W: ?Sized + Write>(
+        &mut self,
+        out: &mut W,
+        text: &str,
+    ) -> io::Result<()> {
+        let mut start = 0;
+        for (at, ch) in text.match_indices(['&', '<', '>', '\u{2028}', '\u{2029}']) {
+            out.write_all(&text.as_bytes()[start..at])?;
+            let escaped = match ch {
+                "&" => b"\\u0026",
+                "<" => b"\\u003c",
+                ">" => b"\\u003e",
+                "\u{2028}" => b"\\u2028",
+                _ => b"\\u2029",
+            };
+            out.write_all(escaped)?;
+            start = at + ch.len();
+        }
+        out.write_all(&text.as_bytes()[start..])
+    }
+}
+
+fn embed(template: &str, data: &impl serde::Serialize) -> Result<String> {
+    let (head, tail) = template
+        .split_once("__WEAVE_DATA__")
+        .context("invalid Workbench template")?;
     ensure!(
-        TEMPLATE.matches("__WEAVE_DATA__").count() == 1,
-        "invalid Workbench template"
+        !tail.contains("__WEAVE_DATA__"),
+        "ambiguous Workbench template"
     );
-    Ok(TEMPLATE.replacen("__WEAVE_DATA__", &payload, 1))
+    let mut page = Vec::with_capacity(template.len());
+    page.extend_from_slice(head.as_bytes());
+    data.serialize(&mut serde_json::Serializer::with_formatter(
+        &mut page, ScriptData,
+    ))?;
+    page.extend_from_slice(tail.as_bytes());
+    Ok(String::from_utf8(page)?)
 }
 
 fn authorized(stream: &TcpStream, host: &str, path: &str) -> io::Result<bool> {

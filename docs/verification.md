@@ -4,9 +4,11 @@ The source checkout includes the tests and verification tools. After building We
 
 ## Repeat the functional checks
 
-Use native Windows PowerShell at the source root with Rust and an MSVC C compiler. The Python example and packaging tool use the standard library. The optional browser check needs Playwright for Python and its Chromium browser.
+Use native Windows PowerShell at the source root with Rust, an MSVC C compiler, Node.js 22.14 or later and npm. The Python example and packaging tool use the standard library. The optional browser check needs Playwright for Python and its Chromium browser. The build bundles all UI assets locally. Keep the locked npm dependencies installed for offline Cargo runs.
 
 ```powershell
+npm ci --ignore-scripts
+npm run check
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
@@ -116,6 +118,14 @@ The sixth example loads a mode-dependent scheduling rule as temporary input, the
 The seventh example starts from zero findings. A display label collapses null and blank into one value. The harness checks the JSON round trip and the existing display separately across six cases. Exporting the label fails the first requirement. Changing the shared conversion fails the second. Exporting before the conversion preserves both. A same-named function in another module never supports the comparison. The CLI tests in `tests/experiment.rs` cover source selection and abstention. The browser check compares the question, test and cited locations with JSON, including after a proposed change.
 
 `cargo test --locked --test map_import --test map_resolution --test eligibility` exercises both AEL projections, missing ownership fields, inherited restrictions, wildcard membership, overlap, configuration conditions, numeric units, file and component bindings, legacy migration, counterexamples to counter detection and disambiguated Rust references. The Workbench tests include a long area list, a second page of contracts, conditional rules, purposes, restricted dependencies and errors.
+
+## Large project maps
+
+Run `cargo test --locked --test graph_scale --test atlas` and `cargo test --locked --bin weave both_exhaustion`. The map tests compare every endpoint in a known 8,500-link inventory before and after setup. Separate tests force exhaustion of candidate and link budgets and verify that later areas retain a turn. The storage tests count the header in the byte limit and reject a changed payload between checksum validation and decode.
+
+The browser suite follows a Python import past a same-named alternative, then changes the import and checks the new target. It also runs that small disposable example independently. The selected source changes with the result, from 8 to 9. A second case traces a callee originally outside the first page of neighbors, reloads, then expands to the other calls. Turning the call layer off and on keeps the same card positions after zooming.
+
+For a larger manual comparison, run both builds on separate disposable copies of the same revision. Record `setup --json`, `status --json`, graph size, process peak memory and `map --json` separately. Generate `map --html` outside the project. Find the final file in a large area and follow a specific edge through to its source line. Check `coverage.excluded`, `skipped_calls` and unresolved bindings even when all admitted files were reused. Large generated source trees can consume several GiB of memory before the saved graph reaches 512 MiB.
 
 ## Testing a complete design
 

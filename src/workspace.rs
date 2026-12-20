@@ -15,9 +15,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const DEFAULT_FILES: usize = 12000;
+pub const DEFAULT_FILES: usize = 100_000;
 pub const MAX_FILE_BYTES: usize = 4 << 20;
-pub const MAX_BYTES: usize = 128 << 20;
+pub const MAX_BYTES: usize = 512 << 20;
 const MAX_ENTRIES: usize = 150_000;
 const MAX_DEPTH: usize = 64;
 

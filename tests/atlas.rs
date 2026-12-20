@@ -835,8 +835,19 @@ fn a_large_early_area_cannot_exhaust_the_budget_for_a_later_boundary() {
     );
     assert_eq!(focused["skipped_calls"], 0);
     let broad = get(p, &["map", "--stateless"]);
-    assert_eq!(broad["status"], "partial");
-    assert!(broad["skipped_calls"].as_u64().unwrap() > 0);
+    // The old 8,192 link limit cut off this directory. Check every
+    // repeated call as well as the later boundary now that both fit.
+    assert_eq!(broad["status"], "ready");
+    assert_eq!(broad["skipped_calls"], 0);
+    assert_eq!(
+        broad["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|link| link["from_area"] == "aaa/")
+            .count(),
+        36 * 248
+    );
     assert!(
         broad["links"]
             .as_array()

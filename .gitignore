@@ -5,6 +5,11 @@
 !/.weaveignore
 !/Cargo.toml
 !/Cargo.lock
+!/build.rs
+!/package.json
+!/package-lock.json
+!/tsconfig.json
+!/ui/
 !/README.md
 !/LICENSE*
 !/docs/

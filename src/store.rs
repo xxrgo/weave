@@ -7,11 +7,13 @@ use anyhow::{Context, Result, ensure};
 use std::{
     collections::BTreeMap,
     fs,
-    io::{ErrorKind, Write},
+    io::{self, BufReader, BufWriter, ErrorKind, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
 };
 
-const MAX_INDEX: usize = 128 << 20;
+pub const MAX_INDEX: usize = 512 << 20;
+const HEADER: usize = 36; // extractor generation followed by the payload checksum
+const BUFFER: usize = 128 << 10;
 #[cfg(not(test))]
 const MARKER: &str = "weave-project 1";
 // Simulated owner decisions never apply to a production notebook or vice versa.
@@ -28,7 +30,7 @@ pub struct Project {
 #[derive(Default)]
 pub struct Generation {
     key: Option<blake3::Hash>,
-    bytes: Vec<u8>,
+    image: Option<fs::File>,
 }
 
 impl Generation {
@@ -37,7 +39,10 @@ impl Generation {
     }
 
     pub fn entries(self) -> Cache {
-        entries(&self.bytes, self.key)
+        match (self.image, self.key) {
+            (Some(file), Some(key)) => entries(file, key),
+            _ => Cache::new(),
+        }
     }
 }
 
@@ -109,25 +114,28 @@ impl Project {
     }
 
     pub fn load(&self) -> Result<Cache> {
-        decode(&self.read()?)
+        Ok(self.generation()?.entries())
     }
 
     pub fn generation(&self) -> Result<Generation> {
-        let bytes = self.read()?;
-        Ok(Generation {
-            key: verify(&bytes)?,
-            bytes,
-        })
-    }
-
-    fn read(&self) -> Result<Vec<u8>> {
         let path = self.dir.join(INDEX);
         match path.symlink_metadata() {
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Generation::default()),
             Err(e) => return Err(e.into()),
             Ok(m) => ensure!(!workspace::link(&m) && m.is_file(), "unsafe index file"),
         }
-        workspace::read_bounded(&path, MAX_INDEX)
+        // Keep the same open generation through verification and decoding,
+        // even if a writer replaces the path. A resident hit needs no decode.
+        let mut file = fs::File::open(path)?;
+        ensure!(
+            file.metadata()?.len() <= MAX_INDEX as u64,
+            "graph exceeds 512 MiB"
+        );
+        let key = verify(&mut file)?;
+        Ok(Generation {
+            key,
+            image: Some(file),
+        })
     }
 
     pub fn publish(&self, snapshot: &Snapshot) -> Result<()> {
@@ -135,55 +143,127 @@ impl Project {
     }
 
     pub fn publish_generation(&self, snapshot: &Snapshot) -> Result<blake3::Hash> {
-        let bytes = encode(snapshot)?;
+        let mut temp = tempfile::NamedTempFile::new_in(&self.dir)?;
+        let key = write_image(temp.as_file_mut(), snapshot, MAX_INDEX)?;
+        temp.as_file().sync_all()?;
         let _lock = self.writer()?;
-        atomic(&self.dir, INDEX, &bytes)?;
-        Ok(blake3::Hash::from_bytes(bytes[4..36].try_into().unwrap()))
+        temp.persist(self.dir.join(INDEX)).map_err(|e| e.error)?;
+        Ok(key)
     }
 }
 
-fn encode(snapshot: &Snapshot) -> Result<Vec<u8>> {
+struct Payload<'a, W> {
+    output: &'a mut W,
+    hash: blake3::Hasher,
+    left: usize,
+}
+
+impl<W: Write> Write for Payload<'_, W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > self.left {
+            return Err(io::Error::other(
+                "derived graph exceeds 512 MiB. Prior index preserved. Use a smaller root or weave map --stateless",
+            ));
+        }
+        let n = self.output.write(bytes)?;
+        self.hash.update(&bytes[..n]);
+        self.left -= n;
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.output.flush()
+    }
+}
+
+// Serialize once, in bounded chunks, into a private temporary file. Keep the
+// byte format of earlier indexes so every existing checksum still works.
+fn write_image(
+    mut output: impl Write + Seek,
+    snapshot: &Snapshot,
+    limit: usize,
+) -> Result<blake3::Hash> {
     let entries: BTreeMap<&str, &Entry> = snapshot
         .files
         .iter()
         .map(|d| (d.path.as_str(), &d.entry))
         .collect();
-    let mut bytes = vec![0; 36];
-    bytes[..4].copy_from_slice(&EXTRACTOR.to_le_bytes());
-    serde_json::to_writer(&mut bytes, &entries)?;
-    ensure!(
-        bytes.len() <= MAX_INDEX,
-        "derived graph exceeds local cache budget"
-    );
-    let sum = blake3::hash(&bytes[36..]);
-    bytes[4..36].copy_from_slice(sum.as_bytes());
-    Ok(bytes)
-}
-
-fn decode(bytes: &[u8]) -> Result<Cache> {
-    Ok(entries(bytes, verify(bytes)?))
-}
-
-fn verify(bytes: &[u8]) -> Result<Option<blake3::Hash>> {
-    if bytes.len() < 36 {
-        return Ok(None);
+    ensure!(limit >= HEADER, "graph header exceeds local cache budget");
+    output.write_all(&EXTRACTOR.to_le_bytes())?;
+    output.write_all(&[0; 32])?;
+    let mut payload = Payload {
+        output: &mut output,
+        left: limit - HEADER,
+        hash: blake3::Hasher::new(),
+    };
+    {
+        let mut buffer = BufWriter::with_capacity(BUFFER, &mut payload);
+        serde_json::to_writer(&mut buffer, &entries)?;
+        buffer.flush()?;
     }
-    let version = u32::from_le_bytes(bytes[..4].try_into().unwrap());
+    let sum = payload.hash.finalize();
+    output.seek(SeekFrom::Start(4))?;
+    output.write_all(sum.as_bytes())?;
+    Ok(sum)
+}
+
+#[cfg(test)]
+fn encode(snapshot: &Snapshot) -> Result<Vec<u8>> {
+    let mut bytes = io::Cursor::new(Vec::new());
+    write_image(&mut bytes, snapshot, MAX_INDEX)?;
+    Ok(bytes.into_inner())
+}
+
+#[cfg(test)]
+fn decode(bytes: &[u8]) -> Result<Cache> {
+    let mut input = io::Cursor::new(bytes);
+    Ok(verify(&mut input)?.map_or_else(Cache::new, |key| entries(input, key)))
+}
+
+fn verify(input: &mut (impl Read + Seek)) -> Result<Option<blake3::Hash>> {
+    let mut header = [0; HEADER];
+    if let Err(e) = input.read_exact(&mut header) {
+        if e.kind() == ErrorKind::UnexpectedEof {
+            return Ok(None);
+        }
+        return Err(e.into());
+    }
+    let version = u32::from_le_bytes(header[..4].try_into().unwrap());
     ensure!(version <= EXTRACTOR, "newer graph format");
     if version != EXTRACTOR {
         return Ok(None);
     }
-    let hash = blake3::hash(&bytes[36..]);
-    Ok((hash.as_bytes() == &bytes[4..36]).then_some(hash))
+    let mut hash = blake3::Hasher::new();
+    let max = (MAX_INDEX - HEADER) as u64;
+    let n = io::copy(&mut input.take(max + 1), &mut hash)?;
+    ensure!(n <= max, "graph grew beyond 512 MiB");
+    let hash = hash.finalize();
+    input.seek(SeekFrom::Start(HEADER as u64))?;
+    Ok((hash.as_bytes() == &header[4..]).then_some(hash))
 }
 
-fn entries(bytes: &[u8], verified: Option<blake3::Hash>) -> Cache {
-    if verified.is_none() {
-        return Cache::new();
+// An in-place edit during the second pass must not supply facts under a
+// previously verified key. Hash the exact chunks fed to the JSON reader.
+struct Checked<R>(R, blake3::Hasher);
+impl<R: Read> Read for Checked<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.0.read(buf)?;
+        self.1.update(&buf[..n]);
+        Ok(n)
     }
+}
+
+fn entries(input: impl Read, key: blake3::Hash) -> Cache {
     #[cfg(test)]
     DECODES.with(|n| n.set(n.get() + 1));
-    serde_json::from_slice(&bytes[36..]).unwrap_or_default()
+    let mut checked = Checked(
+        input.take((MAX_INDEX - HEADER + 1) as u64),
+        blake3::Hasher::new(),
+    );
+    let decoded = serde_json::from_reader(BufReader::with_capacity(BUFFER, &mut checked));
+    match decoded {
+        Ok(cache) if checked.1.finalize() == key => cache,
+        _ => Cache::new(),
+    }
 }
 
 #[cfg(test)]
@@ -194,6 +274,21 @@ mod tests {
     use super::*;
     use crate::snapshot;
     use tempfile::tempdir;
+
+    #[test]
+    fn graph_budget_includes_header_and_failure_never_writes_past_it() {
+        let snapshot = snapshot::fixture(&[("a.py", "def run(): pass")]);
+        let valid = encode(&snapshot).unwrap();
+        let mut output = io::Cursor::new(Vec::new());
+        write_image(&mut output, &snapshot, valid.len()).unwrap();
+        assert_eq!(output.into_inner(), valid);
+        let mut short = io::Cursor::new(Vec::new());
+        assert!(write_image(&mut short, &snapshot, valid.len() - 1).is_err());
+        assert!(short.into_inner().len() < valid.len());
+        let other = encode(&snapshot::fixture(&[("b.py", "def run(): pass")])).unwrap();
+        let key = verify(&mut io::Cursor::new(valid)).unwrap().unwrap();
+        assert!(entries(&other[HEADER..], key).is_empty());
+    }
 
     #[test]
     fn cache_roundtrip_and_torn_write_recovery() {

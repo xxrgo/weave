@@ -1,0 +1,102 @@
+/* Palette adapted from AEL v0.3.0 ui/src/theme/tokens.css (Apache-2.0).
+   The four drawing colors refer to evidence roles in Weave. */
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2') format('woff2');
+}
+:root {
+  color-scheme: dark;
+  --bg: #1c1a18;
+  --bar: #120f0d;
+  --panel: #24211f;
+  --canvas: #191715;
+  --node: #24211f;
+  --raised: #2a2724;
+  --hover: #34302c;
+  --line: #3e3a36;
+  --rule: #34302d;
+  --rim: #514c47;
+  --fg: #f3efec;
+  --fg2: #d3ceca;
+  --muted: #b0aaa4;
+  --faint: #98928d;
+  --pick: #f3efec;
+  --pick-fg: #181513;
+  --pick-meta: #514d48;
+  --selected: #393530;
+  --accent: #63dbb1;
+  --call: #82baff;
+  --guard: #efbc6f;
+  --test: #c6a5fa;
+  --changed: #ff9286;
+  --wire: #746f69;
+  --highlight: #e9e4df;
+  --shadow: #0005;
+  --grid-line: #bfb6aa18;
+  --sans: Inter, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --mono: 'Geist Mono', 'Cascadia Mono', 'SFMono-Regular', Consolas, monospace;
+  --left: clamp(238px, 18.2vw, 308px);
+  --right: clamp(328px, 25.8vw, 438px);
+  --pad: 17px;
+  --strip: 40px;
+  font: 13px/1.45 var(--sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.008em;
+  text-rendering: optimizeLegibility;
+}
+:root.light {
+  color-scheme: light;
+  --bg: #f1eeeb;
+  --bar: #fcfaf8;
+  --panel: #f3f0ed;
+  --canvas: #eae7e3;
+  --node: #fcfaf7;
+  --raised: #fff;
+  --hover: #e6e2dc;
+  --line: #d0cbc5;
+  --rule: #ded9d4;
+  --rim: #c1bab3;
+  --fg: #181411;
+  --fg2: #38332e;
+  --muted: #5c5751;
+  --faint: #716c66;
+  --pick: #1a1714;
+  --pick-fg: #fff;
+  --pick-meta: #e0dad7;
+  --selected: #e3ddd6;
+  --accent: #086951;
+  --call: #1d5493;
+  --guard: #8f5608;
+  --test: #69399d;
+  --changed: #b23722;
+  --wire: #998f85;
+  --highlight: #211d18;
+  --shadow: #251e141b;
+  --grid-line: #4233261b;
+}
+:root {
+  --ease: cubic-bezier(0.22, 0.75, 0.24, 1);
+}
+::selection {
+  color: var(--pick-fg);
+  background: var(--pick);
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

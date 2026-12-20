@@ -18,6 +18,7 @@ FILES = [
     "docs/architecture.md",
     "docs/decisions.md",
     "docs/verification.md",
+    "docs/third-party.md",
     "docs/migrations/README.md",
     "docs/migrations/49-r1/update.md",
     "docs/migrations/49-r1/migrate.md",
@@ -29,6 +30,8 @@ FILES = [
     "docs/migrations/51-r1/migrate.md",
     "docs/migrations/52-r1/update.md",
     "docs/migrations/52-r1/migrate.md",
+    "docs/migrations/52-r2/update.md",
+    "docs/migrations/52-r2/migrate.md",
     "tools/check_discovery.py",
     "examples/parcels/batches.py",
     "examples/parcels/checkout.py",
@@ -54,9 +57,17 @@ def check_source_list():
         cwd=ROOT, stdout=subprocess.PIPE, text=True, check=True,
     ).stdout
     selected = {name.replace("\\", "/") for name in listed.splitlines()}
-    allowed = set(FILES) | {"Cargo.toml", "Cargo.toml.orig", "Cargo.lock", ".cargo_vcs_info.json"}
-    source = re.compile(r"(?:(?:src|tests)/(?:[a-z_][a-z_0-9]*/)*[a-z_][a-z_0-9]*\.rs|src/workbench\.html|tools/[a-z_]+\.py)")
-    if not set(FILES).issubset(selected) or any(not source.fullmatch(p) for p in selected - allowed):
+    workbench = {
+        "build.rs", "package.json", "package-lock.json", "tsconfig.json", "src/workbench.html",
+        "ui/build.mjs", "ui/main.ts", "ui/data.ts", "ui/dom.ts", "ui/report.ts",
+        "ui/camera.ts", "ui/layout.ts", "ui/paths.ts", "ui/scene.tsx", "ui/evidence.tsx",
+        "ui/atlas.ts", "ui/elk.ts", "ui/project.tsx", "ui/projection.ts", "ui/system.tsx",
+        "ui/trace.ts", "ui/area.tsx", "ui/panes.ts",
+        "ui/atlas.css", "ui/graph.css", "ui/theme.css", "ui/workbench.css",
+    }
+    allowed = set(FILES) | workbench | {"Cargo.toml", "Cargo.toml.orig", "Cargo.lock", ".cargo_vcs_info.json"}
+    source = re.compile(r"(?:(?:src|tests)/(?:[a-z_][a-z_0-9]*/)*[a-z_][a-z_0-9]*\.rs|tools/[a-z_]+\.py)")
+    if not (set(FILES) | workbench).issubset(selected) or any(not source.fullmatch(p) for p in selected - allowed):
         raise RuntimeError("Unexpected or missing source package member. Review cargo package --list.")
     print("Checked", len(selected), "Cargo source entries")
 

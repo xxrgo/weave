@@ -241,7 +241,7 @@ pub(super) fn inspect(s: &Snapshot, task: &Task, scope: &Scope) -> ScopeCoverage
         && (s.coverage.excluded.contains_key("file limit")
             || s.coverage.excluded.contains_key("byte limit"))
     {
-        detail.next=Some("Prioritize related files with repeated --path, or widen this scan with --max-files and --max-mib. Remeasure if the snapshot changes.".into());
+        detail.next=Some("Prioritize related files with repeated --path or select a narrower root. Check the file and byte limits in weave guide project --json. Remeasure if the snapshot changes.".into());
     }
     detail
 }
