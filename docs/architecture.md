@@ -55,7 +55,9 @@ Try the input `{7, 1, 5}`. A minimum and the current code can both return `1`, b
 
 The Lua pack follows simple function bindings, table methods and explicitly returned fields. It distinguishes `M.pick(xs)` from `M:pick(xs)`, which passes an implicit receiver. A local binding can use a literal dotted or slash-separated `require` path, including a selected field. Weave checks the checkout root, `src/` and `lua/` for one admitted `name.lua` or `name/init.lua`. Competing paths, unsupported returns, shadowing or writes can stop the trace. The admitted files may differ from the runtime search path. Check `package.path`, custom loaders, global environments, metatables and dynamic table updates independently.
 
-In test sources, including `*_spec.lua`, a named test or a supported `it` callback can supply assertion evidence. Running the test remains a separate check. The pack targets standard Lua syntax. Dialect-specific extensions and `.luau` files have no dedicated parser. Run `cargo test --locked --test lua` from the Weave checkout for the executable checks. Earlier prepared indexes rebuild their derived observations with extractor generation 50.
+In test sources, including `*_spec.lua`, a named test or a supported `it` callback can supply assertion evidence. Running the test remains a separate check. The pack targets standard Lua syntax. Dialect-specific extensions and `.luau` files have no dedicated parser. Run `cargo test --locked --test lua` from the Weave checkout for the executable checks.
+
+Extractor 51 gives the executable chunk its own entry when comparing loop inputs. A top-level loop cannot borrow a declared function's parameter. Earlier indexes rebuild their derived observations because extractor 50 could save a misplaced comparison even when scanning succeeded.
 
 ### JavaScript and TypeScript imports
 

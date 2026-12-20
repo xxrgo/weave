@@ -407,10 +407,7 @@ impl Walker<'_> {
         if last_decl >= start_line(first) {
             return None;
         }
-        let index = self.functions.len();
-        self.lua.script = Some(index);
-        self.lua.starts.push(first.start_byte());
-        self.functions.push(Function {
+        let function = Function {
             name: "chunk".into(),
             start: start_line(first),
             end,
@@ -424,7 +421,10 @@ impl Walker<'_> {
             })),
             work: output(root, self.src).into_iter().collect(),
             ..Default::default()
-        });
+        };
+        let index = self.push_function(root, function);
+        self.lua.script = Some(index);
+        self.lua.starts.push(first.start_byte());
         Some((
             first.start_byte(),
             Rc::new(Ctx {

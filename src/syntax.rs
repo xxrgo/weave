@@ -1084,6 +1084,15 @@ impl<'s> Walker<'s> {
         }
     }
 
+    // Loop comparisons use function indices. Even a parameterless Lua
+    // chunk needs its own entry before we visit any declared functions.
+    fn push_function(&mut self, node: Node, function: Function) -> usize {
+        let index = self.functions.len();
+        self.alternatives.add(node, self.src);
+        self.functions.push(function);
+        index
+    }
+
     fn enter_function(&mut self, node: Node, ctx: &Rc<Ctx>) -> Plan {
         let named = if let Some(title) = self.test_callbacks.remove(&node.id()) {
             Some((title, true))
@@ -1122,7 +1131,6 @@ impl<'s> Walker<'s> {
                 ..(**ctx).clone()
             }));
         }
-        self.alternatives.add(node, self.src);
         if self.lang != Lang::Rust {
             let names = work::builtin_parameters(node, self.src);
             if !names.is_empty() {
@@ -1219,9 +1227,9 @@ impl<'s> Walker<'s> {
         if self.lang == Lang::Lua {
             self.lua.starts.push(node.start_byte());
         }
-        self.functions.push(function);
+        let index = self.push_function(node, function);
         Plan::Same(Rc::new(Ctx {
-            func: Some(self.functions.len() - 1),
+            func: Some(index),
             receiver,
             test_params: if is_test {
                 node.child_by_field_name("parameters")

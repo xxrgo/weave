@@ -498,6 +498,74 @@ fn checkout_and_scoped_maps_keep_test_references_separate_from_production() {
 }
 
 #[test]
+fn top_level_iterators_keep_their_chunk_without_any_named_functions() {
+    let d = tempdir().unwrap();
+    let p = d.path();
+    for iter in ["ipairs", "pairs"] {
+        put(
+            p,
+            "loop.lua",
+            &format!("local xs = {{1,2}}\nfor _, v in {iter}(xs) do assert(v > 0) end\n"),
+        );
+        let r = scan(p, "loop.lua#chunk");
+        assert_eq!(r["coverage"]["scope"]["intact"], 1, "{r}");
+        assert_eq!(r["findings"][0]["evidence"][0]["symbol"], "chunk", "{r}");
+        assert_eq!(r["findings"][0]["evidence"][0]["line"], 2, "{r}");
+    }
+    // Skipping loop analysis for the chunk would also avoid the crash.
+    put(
+        p,
+        "loop.lua",
+        "local xs, ys = {{id=1}}, {{id=1}}\n\
+         for _, x in ipairs(xs) do\n\
+           for _, y in pairs(ys) do\n\
+             if x.id == y.id then print(x, y) end\n\
+           end\n\
+         end\n",
+    );
+    let r = scan(p, "loop.lua:4");
+    for role in ["outer_loop", "inner_loop", "key_match"] {
+        assert!(has(&r, role, "loop.lua"), "{r}");
+    }
+}
+
+#[test]
+fn a_script_keeps_loop_comparisons_on_their_declared_functions() {
+    let d = tempdir().unwrap();
+    let p = d.path();
+    let at = "lookup.lua#one";
+    let src = "local function one(id) return wrap(store.get(id)) end\n\
+               local function several(ids)\n\
+                 for _, key in ipairs(ids) do wrap(store.get(key)) end\n\
+               end\n\
+               one(1)\n";
+    put(p, "lookup.lua", src);
+    let r = scan(p, at);
+    assert!(follows(&r, "lookup.lua#several"), "{r}");
+    run(p, &["setup"]);
+    let warm = || run(p, &["scan", "--anchor", at]);
+    assert_eq!(warm()["findings"], r["findings"]);
+
+    // A top-level loop has no input parameter, even if its collection
+    // shares a name with the parameters of two preceding functions.
+    put(
+        p,
+        "lookup.lua",
+        "local function one(ids) return wrap(store.get(ids)) end\n\
+         local function other(ids) return ids end\n\
+         local ids = {1,2}\n\
+         for _, key in ipairs(ids) do wrap(store.get(key)) end\n",
+    );
+    let changed = warm();
+    assert!(has(&changed, "definition", "lookup.lua"), "{changed}");
+    assert!(
+        !has(&changed, "alternative_definition", "lookup.lua"),
+        "{changed}"
+    );
+    assert_eq!(changed["findings"], scan(p, at)["findings"]);
+}
+
+#[test]
 fn standalone_script_lines_and_nested_calls_have_their_own_scope() {
     let d = tempdir().unwrap();
     let p = d.path();
