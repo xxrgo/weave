@@ -16,8 +16,16 @@ to confirm that "guide project --json" reports 50-r1 and extractor
 50 and that "languages" lists Lua. Read "guide init". From my project
 root run "setup --instructions --local-cli". Preserve local edits
 and stop on conflicts. Check "status" and scan one source file with
-the installed copy in .weave. Leave hooks and memory permissions
-unchanged. Do not commit.
+the installed copy in .weave. Leave hooks unchanged. Do not commit.
+
+After setup, run "memory status". Show me the exact project path
+and current scope. Explain that optional memory lets my agent save
+blocked ideas and when to retry them ("alternatives"), or also
+save evidence, measurements and rechecks ("reports"). Access lasts
+until revoked for my account in this checkout. Ask which scope I
+want or whether to skip. Follow "guide init" and change access only
+if I explicitly approve that path and scope in chat. Otherwise keep
+the current setting. Verify any change with "memory status".
 ```
 
 For a first installation from GitHub, paste this in a chat that can download files and run commands.
@@ -29,11 +37,20 @@ from source. From my project root, use that executable to read
 `guide init` and run `setup --instructions --local-cli`. Preserve
 local edits and stop on conflicts. Run `status` with the installed
 copy in .weave. If there's code, use it to run `scan --stateless`
-with `--path` on one source file. Report what changed. Don't commit,
-enable hooks or change memory permissions.
+with `--path` on one source file. Report what changed. Leave hooks
+unchanged. Do not commit.
+
+After setup, run "memory status". Show me the exact project path
+and current scope. Explain that optional memory lets my agent save
+blocked ideas and when to retry them ("alternatives"), or also
+save evidence, measurements and rechecks ("reports"). Access lasts
+until revoked for my account in this checkout. Ask which scope I
+want or whether to skip. Follow "guide init" and change access only
+if I explicitly approve that path and scope in chat. Otherwise keep
+the current setting. Verify any change with "memory status".
 ```
 
-This adds a local index, a project copy of Weave, skills and a short note in your project instructions. Start a fresh chat in the same project and ask your next coding question as usual.
+This adds a local index, a project copy of Weave, skills and a short note in your project instructions. [Memory](docs/decisions.md#a-private-trial-for-one-checkout) is optional and off by default. You can skip the question and still use Weave. Start a fresh chat in the same project and ask your next coding question as usual.
 
 ### Get the CLI
 
