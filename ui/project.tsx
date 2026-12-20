@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { AreaRecords, AreaInspector, Coverage, ReviewMeter, SourcePath, type Tab } from './area'
 import { indexMap, labelOf, format, items, type Area, type Atlas } from './atlas'
 import { load, txt, cap } from './data'
+import { wordmark } from './dom'
 import { type Group, type Edge, type Layers, neighborhood, system, partition } from './projection'
 import { Icon } from './scene'
 import { SystemGraph } from './system'
@@ -557,12 +558,11 @@ function Project({ atlas }: { atlas: Atlas }) {
   return (
     <>
       <header className="pm-head">
-        <div className="brand">
-          <svg viewBox="0 0 28 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
-            <path d="M1 4l8 16 8-16m-6 0 8 16 8-16" />
-          </svg>{' '}
-          Weave
-        </div>
+        <svg className="brand" viewBox={wordmark.viewBox} role="img" aria-label="Weave">
+          {wordmark.paths.map((path, i) => (
+            <path key={i} {...path} />
+          ))}
+        </svg>
         <span className="pm-wide muted">/</span>
         <h1>Project map</h1>
         <code className="pm-wide muted" title={atlas.snapshot}>

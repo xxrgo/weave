@@ -15,6 +15,15 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 FILES = [
     "README.md",
+    "docs/assets/weave.svg",
+    "docs/assets/weave-mark.svg",
+    "docs/assets/graph-dark.png",
+    "docs/assets/graph-light.png",
+    "docs/assets/workbench-dark.png",
+    "docs/assets/workbench-light.png",
+    "docs/setup.md",
+    "docs/guide.md",
+    "docs/memory.md",
     "docs/architecture.md",
     "docs/decisions.md",
     "docs/verification.md",

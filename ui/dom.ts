@@ -148,12 +148,34 @@ export const flag = (value: unknown) => String(!!value)
 export const count = (n: Child) => h('span', { class: 'count' }, n)
 export const spacer = () => h('span', { class: 'spacer' })
 export const sep = () => h('span', { class: 'sep' })
+
+// The two headers share the compact version of docs/assets/weave.svg.
+// At toolbar size the individual strands merge into two solid ribbons.
+const letterE =
+  'M215 66 H162 C162 83 172 93 187 93 Q205 93 213 78 L216 80 Q207 101 185 101 C161 101 148 86 148 66 C148 43 162 29 183 29 C203 29 215 42 215 61Z M162 61 H199 C199 41 193 33 182 33 C170 33 163 46 162 61Z'
+export const wordmark = {
+  viewBox: '-26 -13 468 123',
+  paths: [
+    {
+      d: 'M-19 -3C21.2 -3 13 78 39 78C46 78 51.1 72.2 55.6 63.6L65.9 85.1C59.2 92.8 50.6 98 39 98C-7 98 2.8 17 -19 17ZM73.8 21.6C81 7.9 90.3 -3 105 -3L105 17C95.5 17 90.4 32.5 84 49.9Z',
+    },
+    {
+      d: 'M36 -3C79.2 -3 72 78 101 78C130 78 119.8 -3 162 -3L162 17C138.2 17 150 98 101 98C52 98 60.8 17 36 17Z',
+      fill: 'var(--accent)',
+    },
+    { d: letterE, transform: 'translate(5 -2)' },
+    {
+      d: 'M219 84 C219 70 233 66 262 57 L262 48 Q262 33 249 33 Q234 33 234 41 C244 51 224 58 224 46 Q224 29 252 29 Q277 29 277 49 V85 Q277 96 286 90 L287 93 Q282 100 273 100 Q263 100 262 90 Q250 101 237 101 C225 101 219 94 219 84Z M262 62 C242 68 234 72 234 82 Q234 93 245 93 Q254 93 262 85Z M279 31 H316 V34 Q303 35 306 43 L324 84 L341 45 Q346 35 332 34 V31 H359 V34 Q351 35 347 45 L322 100 H316 L290 43 Q287 35 279 34 Z',
+      transform: 'translate(5 -2)',
+    },
+    { d: letterE, transform: 'translate(211 -2)' },
+  ],
+}
+
 export function logo() {
   return s(
     'svg',
-    { viewBox: '0 0 28 24', fill: 'none', 'stroke-width': 2.4, 'aria-hidden': 'true' },
-    s('path', { stroke: 'currentColor', d: 'M1 4l8 16 8-16m-6 0 8 16 8-16' }),
-    s('path', { stroke: 'var(--bar)', d: 'M12.3 10.6l3.4 3.8', 'stroke-width': 4 }),
-    s('path', { stroke: 'currentColor', d: 'M11 4l8 16' })
+    { class: 'brand', viewBox: wordmark.viewBox, role: 'img', 'aria-label': 'Weave' },
+    ...wordmark.paths.map((path) => s('path', path))
   )
 }

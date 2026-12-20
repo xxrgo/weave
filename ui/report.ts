@@ -226,12 +226,11 @@ export function mountReport(DATA: ReportBundle) {
     }
   }
   function topBar() {
-    const mark = logo()
     $('top').replaceChildren(
       h(
         'div',
         { class: 'line scope' },
-        h('div', { class: 'brand' }, mark, 'Weave'),
+        logo(),
         h('span', { class: 'slash' }, '/'),
         h(
           'span',

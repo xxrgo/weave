@@ -389,7 +389,7 @@ An account review binds a random identifier to the checkout and notebook directo
 
 The retained graph binds a reported **intent** to the checkout. An intent includes an outcome and may include constraints, invariants, a proposed improvement and a measure. **Architecture** describes components, interfaces, state ownership or boundaries. **Behavior** describes operations, flows, configuration, effects and failure paths. **Reasoning** accounts for decisions, tradeoffs, rejected approaches and assumptions. An operational check can support a guarantee. The guarantee still belongs to intent.
 
-Use `remember` with one goal and at least one project-local `--at` source. The additional fields in [the example](../README.md#trace-an-opportunity-across-goals) are optional. A missing facet remains unknown. `--decision-ref` can retain a pointer such as `ADR-7@a10b42d`. The pointer is user supplied and is never fetched or treated as authority.
+Use `remember` with one goal and at least one project-local `--at` source. The additional fields in [the example](memory.md#trace-an-opportunity-across-goals) are optional. A missing facet remains unknown. `--decision-ref` can retain a pointer such as `ADR-7@a10b42d`. The pointer is user supplied and is never fetched or treated as authority.
 
 The projected `foundations` object exposes typed identities and relationships. Each edge names its source node, relation kind, target node, reported origin, freshness and zero-based indices into the finding's evidence array. A referenced check is never automatically executed. Source identity and interpretation have separate standing.
 
