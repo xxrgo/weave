@@ -28,6 +28,9 @@ pub(super) fn question(
     }
     .finish()
 }
+pub(super) const ORDER_CAVEAT: &str = "Full order, ties, empty inputs, observable mutation and late errors can require the original work.";
+pub(super) const OUTPUT_CHECK: &str = "Compare items processed with items used at N and 2N. Check output and errors on empty and tied inputs. Measure the whole operation and peak memory.";
+
 fn output(
     stage: &Stage,
     need: Demand,
@@ -76,14 +79,14 @@ fn output(
     let objection = if elsewhere {
         "Another caller may require the complete result. Specialize this path only. Check order, ties, late failures and effects."
     } else {
-        "Full order, ties, empty inputs, observable mutation and late errors can require the original work."
+        ORDER_CAVEAT
     };
     question(
         "demand",
         format!("{source} {work}. {who} returns only {result}."),
         alternative,
         objection,
-        "Compare items processed with items used at N and 2N. Check output and errors on empty and tied inputs. Measure the whole operation and peak memory.",
+        OUTPUT_CHECK,
         evidence,
     )
 }

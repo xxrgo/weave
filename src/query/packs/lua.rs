@@ -226,9 +226,13 @@ impl Graph<'_> {
             return Err(Stop::Signature);
         }
         let params = function.signature.as_ref().ok_or(Stop::Signature)?;
+        // Lua binds the function independently of missing trailing arguments.
+        // Keep only written arguments for data flow. A final call can supply
+        // multiple values, so padding the evidence with nil would be unsound.
         if call.implicit_self != params.instance
-            || call.omitted(params) != Some(0)
-            || call.args.iter().any(|a| a == "...")
+            || call.named.is_some()
+            || call.args.len() > params.parameters.len()
+            || call.args.iter().any(|a| a.is_empty() || a == "...")
         {
             return Err(Stop::Signature);
         }

@@ -27,6 +27,8 @@ FILES = [
     "docs/migrations/50-r1/migrate.md",
     "docs/migrations/51-r1/update.md",
     "docs/migrations/51-r1/migrate.md",
+    "docs/migrations/52-r1/update.md",
+    "docs/migrations/52-r1/migrate.md",
     "tools/check_discovery.py",
     "examples/parcels/batches.py",
     "examples/parcels/checkout.py",

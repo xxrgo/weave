@@ -252,6 +252,22 @@ fn sensitive_segment(segment: &str, in_code: bool) -> bool {
         ] {
             key = key.strip_prefix(prefix).unwrap_or(key).trim_start();
         }
+        // A forwarded field may also be assigned a literal elsewhere.
+        // Include local declarations and dotted writes, but not comparisons
+        // such as login.password == '' or ordinary member reads.
+        if let Some(value) = segment[at..].strip_prefix('=').map(str::trim_start)
+            && (value.is_empty() || value.starts_with(['\'', '"', '[']))
+        {
+            if let Some(name) = key.strip_prefix("local")
+                && name.starts_with(char::is_whitespace)
+            {
+                key = name.trim_start();
+            } else if let Some((base, member)) = key.rsplit_once('.')
+                && base.split('.').all(|s| identifier(s.trim()))
+            {
+                key = member.trim();
+            }
+        }
     }
     if !sensitive_name(&key.to_ascii_lowercase()) {
         return false;
@@ -652,6 +668,108 @@ fn counter(before: &str, id: &str) -> bool {
     incremented
 }
 
+// Recognize complete Lua source forms, independent of filename or parser.
+// A bare configuration value such as password=user.password is ambiguous.
+// Require the enclosing table assignment and account for every field.
+fn lua_table(line: &str) -> bool {
+    let Some((target, value)) = line.split_once('=') else {
+        return false;
+    };
+    let target = target.trim();
+    if !(target
+        .strip_prefix("local ")
+        .is_some_and(|n| identifier(n.trim()))
+        || target
+            .split_once('.')
+            .is_some_and(|(a, b)| identifier(a) && identifier(b)))
+    {
+        return false;
+    }
+    let Some(fields) = value
+        .trim()
+        .strip_prefix('{')
+        .and_then(|s| s.strip_suffix('}'))
+    else {
+        return false;
+    };
+    fields.split(',').all(|field| {
+        let Some((key, expr)) = field.split_once('=') else {
+            return false;
+        };
+        let (key, expr) = (key.trim(), expr.trim());
+        identifier(key)
+            && (matches!(expr, "''" | "\"\"")
+                || (!sensitive_name(&key.to_ascii_lowercase()) && expr == key)
+                || expr
+                    .split_once('.')
+                    .is_some_and(|(base, member)| identifier(base) && member == key))
+    })
+}
+
+fn lua_binding(source: &str, raw: &str) -> bool {
+    let offset = raw.as_ptr() as usize - source.as_ptr() as usize;
+    let before = &source[..offset];
+    let line = raw.trim();
+    let indent = &raw[..raw.len() - raw.trim_start().len()];
+    let mut remaining = 65536usize;
+    let mut prior = before.lines().rev().take(128).take_while(|s| {
+        remaining = remaining.saturating_sub(s.len() + 1);
+        remaining > 0
+    });
+    if lua_table(line) {
+        // Require a nearby enclosing local function, not a standalone record.
+        let Some(header) = prior.find(|s| !s.trim().is_empty() && !s.starts_with(indent)) else {
+            return false;
+        };
+        return header
+            .trim()
+            .strip_prefix("local function ")
+            .and_then(|s| s.strip_suffix(')')?.split_once('('))
+            .is_some_and(|(name, args)| {
+                identifier(name)
+                    && (args.is_empty() || args.split(',').all(|a| identifier(a.trim())))
+            });
+    }
+
+    // A replacement for a local identity function must have a complete
+    // header and a bounded, indented body without string payloads.
+    let Some((key, expr)) = line.split_once('=') else {
+        return false;
+    };
+    let key = key.trim();
+    let Some(arg) = expr
+        .trim()
+        .strip_prefix("function(")
+        .and_then(|s| s.strip_suffix(')'))
+    else {
+        return false;
+    };
+    if !identifier(key) || !identifier(arg) {
+        return false;
+    }
+    let original = format!("local function {key}({arg}) return {arg} end");
+    if !prior.any(|s| s.trim() == original) {
+        return false;
+    }
+    let mut used = false;
+    for row in source[offset..].lines().skip(1).take(32) {
+        if row.len() > 1024 || row.contains(['\'', '"', '[', ']']) || row.contains("--") {
+            return false;
+        }
+        let Some(body) = row.strip_prefix(indent) else {
+            return false;
+        };
+        if body.trim_end() == "end" {
+            return used;
+        }
+        if !body.starts_with(char::is_whitespace) {
+            return false;
+        }
+        used |= mentions(body, arg);
+    }
+    false
+}
+
 /// A conservative privacy filter, not a guarantee of secret detection.
 pub fn classify(source: &str) -> Result<(), &'static str> {
     if source
@@ -667,8 +785,8 @@ pub fn classify(source: &str) -> Result<(), &'static str> {
     let mut context = Context::Other;
     let mut ambiguous = structured;
     let mut searches = 0usize;
-    for line in source.lines() {
-        let line = line.trim_start();
+    for raw in source.lines() {
+        let line = raw.trim_start();
         // Do not infer declarations inside possible multi-line examples.
         let allowed = !ambiguous && context.advance(line.trim_end());
         let decl = line.strip_prefix("pub ").unwrap_or(line);
@@ -698,6 +816,16 @@ pub fn classify(source: &str) -> Result<(), &'static str> {
         }
         for segment in line.split_inclusive(boundary) {
             if !allowed && sensitive_segment(segment, code_depth > 0 && !structured) {
+                if !ambiguous
+                    && searches < 8
+                    && raw.len() <= 1024
+                    && (line.contains('{') || line.contains("function("))
+                {
+                    searches += 1;
+                    if lua_binding(source, raw) {
+                        break;
+                    }
+                }
                 if !ambiguous
                     && code_depth > 0
                     && let Some((name, expr)) = local_binding(line.trim_end())

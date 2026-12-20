@@ -518,6 +518,9 @@ pub struct KeywordSlots {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Function {
+    /// Positional input ordered in place before returning a projection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ordered_input: Option<usize>,
     /// Other resolvers still require Signature.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keyword_only: Option<Box<KeywordSlots>>,
@@ -975,6 +978,9 @@ pub enum RangeInput {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Call {
+    /// Literal reads of direct arguments after this call, or a sole forwarding return.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_call: Option<Box<AfterCall>>,
     /// One nested range(n) or range(len(x)) in a direct Python assignment
     /// or return. It can disambiguate a measured line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1029,6 +1035,20 @@ pub struct Call {
     pub region: u32,
     /// A common decision byte offset only for known alternative arms.
     pub choice: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AfterCall {
+    Forward,
+    Reads(Vec<ArgumentRead>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArgumentRead {
+    pub slot: usize,
+    pub line: u32,
+    /// None denotes returning the collection itself.
+    pub index: Option<u32>,
 }
 
 impl Call {

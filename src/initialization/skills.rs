@@ -76,6 +76,9 @@ struct Guide {
 fn previous_release(name: &str, hash: blake3::Hash) -> bool {
     let allowed: &[&str] = match name {
         "weave-init" => &[
+            // 49-r2 through 51-r1, before linked worktree guidance, LF and CRLF.
+            "14d185866c3859ff0277ee46ece9515f52abbda9449afcbec4b57e818ae2f415",
+            "c8186d3ba6aa4864f05fd367c6cb12eb99c9935e123ca267b162a786bdae25c9",
             // 49-r1, before account reviews in chat, LF and CRLF.
             "016749798169ad319e4ea6634e574bfc1cb8266e0a5969006aa9c818b2662816",
             "c21594f4bca4b6269a03958209a88265e6047657b40e8d657cf1f1ee39f20708",

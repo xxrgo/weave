@@ -57,6 +57,10 @@ The Lua pack follows simple function bindings, table methods and explicitly retu
 
 In test sources, including `*_spec.lua`, a named test or a supported `it` callback can supply assertion evidence. Running the test remains a separate check. The pack targets standard Lua syntax. Dialect-specific extensions and `.luau` files have no dedicated parser. Run `cargo test --locked --test lua` from the Weave checkout for the executable checks.
 
+Extractor 52 can follow a fixed-parameter Lua call with missing trailing arguments. A final call expression can supply multiple values. Lua fills any remaining positions with nil. Reaching a function does not establish whether it handles nil or whether the call completes. A missing input supplies no evidence for a later read of that argument. Continue checking receiver syntax, shadowing and competing module paths.
+
+Within a nearby local Lua function, the source filter can admit a complete single-line local or dotted table assignment. Each field must be an empty string, a same-name field reference such as `password=form.password` or a non-sensitive binding such as `user=user`. A bounded replacement of a previously declared local function can also qualify. Standalone assignments with sensitive names and unfamiliar values remain excluded. The filter uses text independently of the parser and filename. Code-like text can be ambiguous. Keep sensitive files outside the scan, even when the filter excludes example values. Recheck the coverage report when changing a field to a stored value.
+
 Extractor 51 gives the executable chunk its own entry when comparing loop inputs. A top-level loop cannot borrow a declared function's parameter. Earlier indexes rebuild their derived observations because extractor 50 could save a misplaced comparison even when scanning succeeded.
 
 ### JavaScript and TypeScript imports
@@ -87,6 +91,27 @@ An agent can bring a relative file, symbol, assertion, diagnostic or source rang
 A test can identify a starting operation when the parser finds the call inside an asserted expression and a production definition with a plausible local binding. A setup call, a call on the same line in another statement, an aliased import or a same-named local mock does not establish that link. An ordinary description can use the test name and path as clues when direct evidence is weak. The agent confirms that the test represents the request. The engine has no general mapping between product language and internal symbols.
 
 The graph can follow up to two short delegation steps from one strong entry. Evidence marked `via_call` identifies the caller at each step, in order. A `test_call` identifies the operation named in a test. Calls are lexical candidates. Ambiguous declarations, uncertain receivers, cycles and broad dispatch sites can withhold a deeper route. Extra assertions may be omitted to keep the evidence bounded. Automated delivery withholds a route it cannot represent safely within its budget.
+
+## Caller reads after an in-place sort
+
+In Python, JavaScript, TypeScript and Lua, a helper can return one item while changing the collection passed to it. Start with `weave scan --stateless --anchor "rank.py#screen"` on this example.
+
+```python
+def pick(items):
+    items.sort()
+    return items[0]
+
+def screen(data):
+    items = list(data)
+    best = pick(items)
+    return best, items[1]
+```
+
+For `[3, 4, 1]`, the result is `(1, 3)`. Replacing the sort and first read with `min(items)` gives `(1, 4)`. A check of the helper result alone misses this. If only two positions matter, compare selecting both with the original caller on short, tied and unsorted inputs. If a caller returns the whole collection, check the exposed order before specializing a different path.
+
+Extractor 52 adds an `argument_read` to a `demand` question when a direct positional input is sorted in place and the caller immediately returns the input or a literal indexed read. A call may bind one simple result or discard it. One straight-line forwarding return can intervene. The trace cites calls as `via_call`, `producer_call` or `argument_call` and preserves the supporting imports. A direct read line can also serve as a scan anchor. JavaScript's inline `sort()[0]` can qualify. Copying operations such as `toSorted()` and Python's `sorted()` do not establish this link.
+
+The scan checks selected edges first and samples up to 32 nearby calls per target, with at most 64 edge checks, eight forwarding candidates and one illustrated read. The eight-site evidence limit still applies. Ambiguous bindings, rebinding, branches, intervening statements, aliases, indirect reads and unsupported return shapes can hide dependencies. Custom methods and runtime dispatch can change the effect. A missing citation never establishes that the change is safe. Run `cargo test --locked --test after_call` to exercise these paths.
 
 ## What can change the first decision
 

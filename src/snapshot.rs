@@ -10,7 +10,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-pub const EXTRACTOR: u32 = 51;
+pub const EXTRACTOR: u32 = 52;
 
 #[derive(Clone, Debug)]
 pub struct Input {

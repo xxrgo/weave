@@ -4,6 +4,8 @@ Weave is a local command-line tool for exploring simpler designs and finding wha
 
 You or your coding agent decide what matters. A scan needs no model, account, network, project setup or background service. Weave reads source without running it.
 
+When a helper sorts an input and returns one item, Weave can also show where a caller reads that input afterward. See [the example and limits](docs/architecture.md#caller-reads-after-an-in-place-sort).
+
 ## Install with your agent
 
 Open **your project** in Codex or Claude Code. Already using Weave? [Update your installation](#upgrade-a-prepared-project).
@@ -12,8 +14,8 @@ If you received the Windows ZIP directly, [verify it](#get-the-cli) and extract 
 
 ```text
 Install Weave from the verified folder I supplied. Use its weave.exe
-to confirm that "guide project --json" reports 51-r1 and extractor
-51 and that "languages" lists Lua. Read "guide init". From my project
+to confirm that "guide project --json" reports 52-r1 and extractor
+52 and that "languages" lists Lua. Read "guide init". From my project
 root run "setup --instructions --local-cli". Preserve local edits
 and stop on conflicts. Check "status" and scan one source file with
 the installed copy in .weave. Leave hooks unchanged. Do not commit.
@@ -54,9 +56,9 @@ This adds a local index, a project copy of Weave, skills and a short note in you
 
 ### Get the CLI
 
-Keep the downloads and build outside the project you want to set up. For Lua, use a verified build of this source or a distribution that reports extractor 51 and lists Lua in `weave languages`. Extractor 50 could crash on Lua loops or associate a comparison with the wrong function.
+Keep the downloads and build outside the project you want to set up. For Lua, use a verified build of this source or a distribution that reports extractor 52 and lists Lua in `weave languages`. Extractor 50 could crash on Lua loops or associate a comparison with the wrong function.
 
-- **Windows x64.** If a 51-r1 bundle is available, use a trusted copy of its release record. Check the ZIP's SHA-256 against that record before extracting it, then check `weave.exe` against the same record before running it. Stop on a mismatch. The bundle is unsigned. If downloading from [GitHub Releases](https://github.com/xxrgo/weave/releases), use only the exact archive named in the corresponding record.
+- **Windows x64.** If a 52-r1 bundle is available, use a trusted copy of its release record. Check the ZIP's SHA-256 against that record before extracting it, then check `weave.exe` against the same record before running it. Stop on a mismatch. The bundle is unsigned. If downloading from [GitHub Releases](https://github.com/xxrgo/weave/releases), use only the exact archive named in the corresponding record.
 - **Other platforms or no matching ZIP.** Clone [xxrgo/weave](https://github.com/xxrgo/weave) and verify the checkout's origin and commit against the repository's `main` branch. In that checkout, run `cargo build --release --locked` with [the required toolchain](#build-from-source). Use the resulting `target/release/weave` or `target\release\weave.exe`.
 
 Return to your own project root for setup. Use the full path to the executable you just verified or built.
@@ -76,6 +78,10 @@ Look for the two paths through [the parcel code](examples/parcels/batches.py). T
 Add `--serve --once` to inspect the source graph in your browser at the printed local address. To reproduce the failure and test a simpler design, run `python -B tools/check_discovery.py .\weave.exe --batches` with Python 3.11 or later. This optional check uses temporary files. [How the comparison works](docs/decisions.md#what-can-the-next-reader-accept).
 
 For your own project, run `weave scan --stateless` there or supply `--root`. Start with the operation you are changing. Try `--anchor "src/billing.py#quote"`, a trace location like `--anchor src/billing.py:42`, or `--path src`. An empty result can mean Weave could not follow the path. Inspect the source and any coverage limits.
+
+### Linked Git worktrees
+
+A new worktree may contain the project note while lacking installed skills or a private index. Run `weave guide init` with the verified executable from that worktree, even when your agent cannot see the setup skill. Check the active root and installation scope there. Keep each checkout's private state and permissions separate. A read-only `weave scan --stateless` works before setup.
 
 ### Build from source
 
@@ -180,9 +186,9 @@ An explicit `setup --codex` adds a project-only Codex `UserPromptSubmit` handler
 
 ### Upgrade a prepared project
 
-Copy the [update prompt](docs/migrations/51-r1/update.md) into your project's chat. For an older index, replacement CLI or shared installation, use the [migration prompt](docs/migrations/51-r1/migrate.md). Both work in any project. Print them from the trusted target executable with `weave guide update` and `weave guide migrate`. The [prompt history](docs/migrations/README.md) tracks revisions separately from installations.
+Copy the [update prompt](docs/migrations/52-r1/update.md) into your project's chat. For an older index, replacement CLI or shared installation, use the [migration prompt](docs/migrations/52-r1/migrate.md). Both work in any project. Print them from the trusted target executable with `weave guide update` and `weave guide migrate`. The [prompt history](docs/migrations/README.md) tracks revisions separately from installations.
 
-This build uses extractor generation **51**. Check the executable's hash and `weave guide project --json` before replacing a client. Back up local state and instructions. Update all clients of an index together, including any editor integration. An old client can refuse a newer graph. Use `scan --no-refresh` to inspect existing project evidence without publishing a graph, or `--stateless` to skip all project state.
+This build uses extractor generation **52**. Check the executable's hash and `weave guide project --json` before replacing a client. Back up local state and instructions. Update all clients of an index together, including any editor integration. An old client can refuse a newer graph. Use `scan --no-refresh` to inspect existing project evidence without publishing a graph, or `--stateless` to skip all project state.
 
 Use `setup --instructions` to rebuild the index and refresh recognized skills and managed instructions. Plain `setup` only prepares the index. Use `teach` for guidance alone. An edited managed guide stops installation. A different local executable needs a separate, verified replacement. Saved reports remain on disk and require [owner permission](docs/decisions.md#a-private-trial-for-one-checkout) to read or update.
 

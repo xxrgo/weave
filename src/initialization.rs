@@ -11,9 +11,9 @@ use anyhow::Result;
 use serde::Serialize;
 
 pub const GUIDE: &str = include_str!("../skills/weave-init/SKILL.md");
-pub const PROMPT_REVISION: &str = "51-r1";
-pub const UPDATE: &str = include_str!("../docs/migrations/51-r1/update.md");
-pub const MIGRATE: &str = include_str!("../docs/migrations/51-r1/migrate.md");
+pub const PROMPT_REVISION: &str = "52-r1";
+pub const UPDATE: &str = include_str!("../docs/migrations/52-r1/update.md");
+pub const MIGRATE: &str = include_str!("../docs/migrations/52-r1/migrate.md");
 
 #[derive(Serialize)]
 pub struct Review {

@@ -395,13 +395,123 @@ fn methods_use_the_selected_owner_and_the_correct_receiver_convention() {
         "store.lua"
     ));
     assert!(!has(&scan(p, "store.lua#quote"), "ordering", "store.lua"));
-    for text in ["self.cost(xs)", "other:cost(xs)", "self:cost()"] {
+    // Both calls enter A:cost with xs=nil, even if its body then raises.
+    for text in ["self:cost()", "self:cost(nil)"] {
+        put(p, "store.lua", &src.replace("self:cost(xs)", text));
+        assert!(follows(&scan(p, "store.lua#A::quote"), "store.lua#A::cost"));
+    }
+    for text in ["self.cost(xs)", "other:cost(xs)", "self:cost(xs, xs)"] {
         put(p, "store.lua", &src.replace("self:cost(xs)", text));
         assert!(!follows(
             &scan(p, "store.lua#A::quote"),
             "store.lua#A::cost"
         ));
     }
+}
+
+#[test]
+fn trailing_omissions_resolve_the_same_binding_as_explicit_nil() {
+    let dir = tempdir().unwrap();
+    let p = dir.path();
+    let code = "local function apply_settings(a,b,c,d)\n return a and b and not c and not d\nend\nlocal function choose(entries)\n if not apply_settings(entries,true) then return false end\n return true\nend\nreturn choose";
+    let from = "example.lua#choose";
+    let to = "example.lua#apply_settings";
+    put(
+        p,
+        "decoy.lua",
+        "local function apply_settings(a,b) return false end",
+    );
+    put(
+        p,
+        "example.lua",
+        &code.replace("entries,true", "entries,true,nil,nil"),
+    );
+    let explicit = scan(p, from);
+    assert!(follows(&explicit, to));
+    put(p, "example.lua", code);
+    let short = scan(p, from);
+    assert!(follows(&short, to), "{short}");
+    assert_eq!(short["follow"][0]["relation"], "callee");
+    assert_eq!(short["follow"][0]["from"]["line"], 5);
+    assert!(!follows(&short, "decoy.lua#apply_settings"));
+    assert!(follows(&scan(p, to), from));
+    run(p, &["setup"]);
+    let warm = |at| run(p, &["scan", "--anchor", at]);
+    assert_eq!(warm(from)["follow"], short["follow"]);
+    put(
+        p,
+        "example.lua",
+        &code.replace("choose(entries)", "choose(entries,apply_settings)"),
+    );
+    assert!(!follows(&warm(from), to));
+    put(p, "example.lua", code);
+    assert!(follows(&warm(from), to));
+
+    put(
+        p,
+        "core/rank.lua",
+        &RANK.replace("pick(xs)", "pick(xs,mode)"),
+    );
+    put(p, "screen.lua", SCREEN);
+    assert!(follows(&warm(AT), "core/rank.lua#M::pick"));
+    put(p, "core/rank/init.lua", RANK);
+    assert!(!has(&warm(AT), "ordering", "core/rank.lua"));
+    assert!(!follows(&warm(AT), "core/rank/init.lua#M::pick"));
+}
+
+#[test]
+fn lua_code_without_stored_credentials_is_rechecked_before_cache_reuse() {
+    let dir = tempdir().unwrap();
+    let p = dir.path();
+    let src = concat!(
+        "local function token(v) return v end\n",
+        "if enabled then\n token=function(v)\n  return encode(v)\n end\nend\n",
+        "local function submit(form)\n if not form then\n  return\n end\n",
+        " local data={user=user,password=form.password}\n",
+        " state.fields={user='',password=''}\n return send(data)\nend\nreturn submit",
+    );
+    put(p, "form.lua", src);
+    let at = "form.lua#submit";
+    assert_eq!(scan(p, at)["coverage"]["syntax_files"], 1);
+    run(p, &["setup"]);
+    let warm = || run(p, &["scan", "--anchor", at]);
+    assert_eq!(warm()["coverage"]["syntax_files"], 1);
+    for changed in [
+        src.replace("form.password", "'PRIVATE_CANARY'"),
+        src.replace("form.password", "form.password or 'PRIVATE_CANARY'"),
+        src.replace("password=''", "password=''..'PRIVATE_CANARY'"),
+        src.replace("password=''", "password='',token='PRIVATE_CANARY'"),
+        src.replace("function(v)", "function(v) return 'PRIVATE_CANARY'"),
+        src.replace("return encode(v)", "return 'PRIVATE_CANARY'"),
+        src.replace("token=function(v)", "token=function(v) -- PRIVATE_CANARY"),
+        src.replace("password=form.password", "password=PRIVATE_CANARY"),
+        src.replace(
+            "password=form.password",
+            "password=form.password,secret=PRIVATE_CANARY",
+        ),
+        format!("{src}\nsecret='PRIVATE_CANARY'"),
+        format!("local password='PRIVATE_CANARY'\n{src}"),
+        format!("local\ttoken = [[PRIVATE_CANARY]]\n{src}"),
+        format!("state.form.password = \"PRIVATE_CANARY\"\n{src}"),
+        format!("form.password =\n 'PRIVATE_CANARY'\n{src}"),
+        "password=form.password".into(),
+        "token=function(v)".into(),
+        "local data={password=PRIVATE_CANARY}".into(),
+    ] {
+        put(p, "form.lua", &changed);
+        let r = warm();
+        assert_eq!(
+            r["coverage"]["excluded"]["sensitive input excluded"], 1,
+            "{changed} {r}"
+        );
+        let bytes = fs::read(p.join(".weave/graph.v1")).unwrap();
+        for denied in ["form.lua", "PRIVATE_CANARY"] {
+            assert!(!r.to_string().contains(denied));
+            assert!(!String::from_utf8_lossy(&bytes).contains(denied));
+        }
+    }
+    put(p, "form.lua", src);
+    assert_eq!(warm()["coverage"]["syntax_files"], 1);
 }
 
 #[test]

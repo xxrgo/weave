@@ -15,6 +15,7 @@ use tree_sitter::{Node, ParseOptions, ParseState, Parser, Point, Tree};
 
 use crate::facts::{Call, Function, Import, Literal, Syntax};
 
+mod after_call;
 mod alternatives;
 mod attribute_names;
 mod bindings;
@@ -1191,6 +1192,7 @@ impl<'s> Walker<'s> {
                 .observe(node, self.src, self.functions.len(), &function);
             demand::observe(node, self.src, &mut function)
         }
+        function.ordered_input = after_call::ordered_input(node, self.lang, self.src, &function);
         let receiver = state::receiver(node, self.lang, &function, self.src);
         if !is_test
             && node.byte_range().len() <= 32768
@@ -1583,6 +1585,9 @@ impl<'s> Walker<'s> {
         self.push_call(
             ctx,
             Call {
+                after_call: ctx.body.and_then(|body| {
+                    after_call::observe(node, body, &arg_nodes, self.lang, self.src).map(Box::new)
+                }),
                 implicit_self: callee.kind() == "method_index_expression",
                 range_input,
                 receiver_changed,

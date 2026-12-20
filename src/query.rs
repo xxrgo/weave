@@ -1,4 +1,5 @@
 //! Select likely entry points first. Then join to exceptions and separating checks.
+mod after_call;
 pub(crate) mod atlas;
 mod avoid;
 mod boundary;
@@ -551,7 +552,10 @@ fn scoped(
         if let Some(hit) = downstream {
             return growth::with_span(hit, source);
         }
-        let hit = opportunity(&g, site, &selected, true)?;
+        let mut hit = opportunity(&g, site, &selected, true)?;
+        if task.scope.is_some() {
+            after_call::enrich(&g, &mut hit);
+        }
         // The range must contain an actual site in the explanation. Merely
         // sharing a function or file with the selected lines is insufficient.
         hit.evidence
@@ -820,6 +824,17 @@ pub fn discover(
     limit: usize,
     coverage: &mut Coverage,
 ) -> Vec<Finding> {
+    let mut findings = select(snapshot, task, limit, coverage);
+    if findings.iter().any(|hit| hit.kind == "demand") {
+        let graph = Graph::new(snapshot);
+        for hit in &mut findings {
+            after_call::enrich(&graph, hit);
+        }
+    }
+    findings
+}
+
+fn select(snapshot: &Snapshot, task: &Task, limit: usize, coverage: &mut Coverage) -> Vec<Finding> {
     if task.quiet() || limit == 0 {
         return Vec::new();
     }

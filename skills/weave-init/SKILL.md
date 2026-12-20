@@ -5,6 +5,8 @@ description: Set up Weave in a project, check what reaches the agent or refresh 
 
 Use the intended project root and a trusted executable. Respect existing instructions, approvals and storage limits. Preview the project note with `weave guide project`.
 
+In a linked Git worktree, locally excluded skills stay in the checkout where they were installed. Run `git worktree list` and check `.agents/skills/weave-task/SKILL.md` and `.claude/skills/weave-task/SKILL.md` in the active worktree. If missing, use a trusted CLI from that directory to read `weave guide task`, then the relevant guide such as `weave guide systems` or `weave guide further`. This needs no installation. With permission to add skills and instructions, run `weave teach` in that worktree and check discovery in a fresh session.
+
 For an existing installation, read the target release's `weave guide update`. Use `weave guide migrate` when replacing clients or changing index generations. Check both skill roots and the active instructions before and after. Preserve unrecognized entries. Never infer permission to delete a file from its name.
 
 For ordinary ongoing work, with permission for local files and indexing, run `weave setup --instructions`. This prepares the private index, installs the skills for Codex and Claude Code and adds the note. Add `--local-cli` only for an approved private executable copy. Use it from the root as `.\.weave\weave.exe` on Windows or `./.weave/weave` elsewhere.
