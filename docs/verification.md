@@ -20,7 +20,7 @@ python -B tools/check_discovery.py $fixture.executable
 python -B tools/package_windows.py --portable --browser
 ```
 
-The regular CLI verifies denial on a fresh checkout. For positive notebook scenarios the source tests use a separate Cargo test executable with a simulated owner and incompatible project marker. Never install the fixture. The browser check builds it offline and uses it for the retained scenarios. These checks do not approve anything in the real machine store or exercise an elevated grant.
+The regular CLI verifies denial on a fresh checkout. For positive notebook scenarios the source tests use a separate Cargo test executable with a simulated owner and incompatible project marker. Never install the fixture. The browser check builds it offline and uses it for the retained scenarios. Run `cargo test --locked --test chat_approval --test authorization` for account isolation, stale and concurrent requests, revocation and administrator limits. These checks make no real permission changes. They cannot verify a person's identity in a chat.
 
 The browser check defaults to Chromium. Append `--engine firefox` or `--engine webkit` to the `tools/check_view.py` command to run the same checks with those Playwright browsers installed.
 

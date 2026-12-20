@@ -599,6 +599,7 @@ dependencies = [
  "getrandom",
  "globset",
  "ignore",
+ "libc",
  "serde",
  "serde_json",
  "tempfile",

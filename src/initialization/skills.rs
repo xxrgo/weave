@@ -76,6 +76,9 @@ struct Guide {
 fn previous_release(name: &str, hash: blake3::Hash) -> bool {
     let allowed: &[&str] = match name {
         "weave-init" => &[
+            // 49-r1, before account reviews in chat, LF and CRLF.
+            "016749798169ad319e4ea6634e574bfc1cb8266e0a5969006aa9c818b2662816",
+            "c21594f4bca4b6269a03958209a88265e6047657b40e8d657cf1f1ee39f20708",
             // Before versioned update and migration prompts, LF and CRLF.
             "046c17c7aa43f6a7422ef0b87c4749943734d8ceee0afdd5d73472a39e91a1f5",
             "67b7ab65fb11f4552ac51fbfdc3439b6f945811b8842d1de42a4f09dd67ae115",
@@ -105,6 +108,9 @@ fn previous_release(name: &str, hash: blake3::Hash) -> bool {
             "520aa735748503bce0c0132a66f22286e0b06273adebddbc5a454badaeac0909",
         ],
         "weave-task" => &[
+            // 49-r1, before account reviews in chat, LF and CRLF.
+            "46f0ce94d49e66f17b1a71f64f332872ca4bab25b01410bed7eb51d35d3763df",
+            "c61879c40929461f1de9c5ff451e68282086cb8098cfa2e692ff62810df0fab0",
             // Before enforced notebook approval, LF and CRLF.
             "c4267ec6cfc8a775f48229f18db1dbe4ecc3f33b96a08fb7dd6a6dd13826818a",
             "ad8e28473ba180d90b3ac04a45b50210955613b761c6c80d527258caa8f4b731",

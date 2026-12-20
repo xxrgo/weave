@@ -1,6 +1,6 @@
 //! Only the owner console can change machine policy. Neither checkout data nor
 //! user-controlled environment variables select the policy store.
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use std::io::{self, IsTerminal, Write};
 
 pub(super) fn confirm(description: &str, project: &str) -> Result<()> {
@@ -40,14 +40,20 @@ pub(super) fn wait(action: &str, id: &str, token: &str, key: &str, proof: &[u8])
     anyhow::bail!("approval timed out")
 }
 
+#[cfg(unix)]
+pub(super) use super::account::{read_account, write_account};
 pub(super) use machine::{read, write};
+#[cfg(windows)]
+pub(super) use machine::{read_account, write_account};
 
 #[cfg(windows)]
 mod machine {
     use super::*;
+    use anyhow::Context;
     use windows_sys::Win32::{Foundation::*, System::Registry::*};
 
     const POLICY: &str = r"SOFTWARE\Policies\Weave\Memory\v1";
+    const ACCOUNT: &str = r"SOFTWARE\Weave\Memory\v1";
     pub(super) fn administrator() -> Result<()> {
         use windows_sys::Win32::{Security::*, System::Threading::*};
         let mut token = std::ptr::null_mut();
@@ -79,18 +85,24 @@ mod machine {
     }
     fn checked(code: u32) -> Result<()> {
         if code != ERROR_SUCCESS {
-            return Err(io::Error::from_raw_os_error(code as i32)).context("machine memory policy");
+            return Err(io::Error::from_raw_os_error(code as i32)).context("memory policy");
         }
         Ok(())
     }
     pub(crate) fn read(key: &str) -> Result<Option<Vec<u8>>> {
-        let mut data = [0u8; 64];
+        read_value::<64>(HKEY_LOCAL_MACHINE, POLICY, key)
+    }
+    pub(crate) fn read_account(_: &std::path::Path, key: &str) -> Result<Option<Vec<u8>>> {
+        read_value::<2048>(HKEY_CURRENT_USER, ACCOUNT, key)
+    }
+    fn read_value<const N: usize>(hive: HKEY, path: &str, key: &str) -> Result<Option<Vec<u8>>> {
+        let mut data = [0u8; N];
         let mut len = data.len() as u32;
         // SAFETY: both names are terminated UTF-16. len bounds the live output buffer.
         let result = unsafe {
             RegGetValueW(
-                HKEY_LOCAL_MACHINE,
-                wide(POLICY).as_ptr(),
+                hive,
+                wide(path).as_ptr(),
                 wide(key).as_ptr(),
                 RRF_RT_REG_BINARY | RRF_SUBKEY_WOW6464KEY,
                 std::ptr::null_mut(),
@@ -106,13 +118,19 @@ mod machine {
     }
 
     pub(crate) fn write(key: &str, data: &[u8]) -> Result<()> {
+        write_value(HKEY_LOCAL_MACHINE, POLICY, key, data)
+    }
+    pub(crate) fn write_account(_: &std::path::Path, key: &str, data: &[u8]) -> Result<()> {
+        write_value(HKEY_CURRENT_USER, ACCOUNT, key, data)
+    }
+    fn write_value(hive: HKEY, path: &str, key: &str, data: &[u8]) -> Result<()> {
         let mut handle = std::ptr::null_mut();
-        // SAFETY: the system opens this fixed HKLM key with the caller's token.
+        // SAFETY: the system opens the chosen fixed key with the caller's token.
         // All buffers live through the calls. Close the owned handle on either result.
         unsafe {
             checked(RegCreateKeyExW(
-                HKEY_LOCAL_MACHINE,
-                wide(POLICY).as_ptr(),
+                hive,
+                wide(path).as_ptr(),
                 0,
                 std::ptr::null(),
                 REG_OPTION_NON_VOLATILE,

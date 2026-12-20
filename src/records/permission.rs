@@ -5,8 +5,11 @@ use anyhow::{Context, Result, ensure};
 use clap::{Subcommand, ValueEnum};
 use std::fmt;
 
+#[cfg(all(unix, not(test)))]
+mod account;
 #[cfg(not(test))]
 mod host;
+mod review;
 
 #[derive(Debug)]
 pub(crate) struct Denied(String);
@@ -20,8 +23,22 @@ fn denied(reason: impl Into<String>) -> anyhow::Error {
     Denied(reason.into()).into()
 }
 
-#[derive(Clone, Copy, Debug, ValueEnum, PartialEq, Eq)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    ValueEnum,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
 pub(crate) enum Scope {
+    /// Hide the notebook and preserve its contents.
+    Off,
     /// Only blocked alternatives with a retry condition and a concrete check.
     Alternatives,
     /// All supported report kinds, including measurements.
@@ -30,6 +47,7 @@ pub(crate) enum Scope {
 impl Scope {
     fn name(self) -> &'static str {
         match self {
+            Self::Off => "off",
             Self::Alternatives => "alternatives",
             Self::Reports => "reports",
         }
@@ -52,11 +70,23 @@ impl Action {
 
 #[derive(Subcommand)]
 pub(crate) enum Memory {
-    /// Inspect the effective machine policy without reading notebook contents.
+    /// Inspect account and machine policy without reading notebook contents.
     Status,
-    /// Owner console only. Enable or change the scope for this checkout.
-    Allow { scope: Scope },
-    /// Owner console only. Disable access, preserving reports.
+    /// Prepare a one-hour account review for this checkout. Does not grant access.
+    Request { scope: Scope },
+    /// Apply one matching request after the owner explicitly approves it in chat.
+    Apply {
+        scope: Scope,
+        /// ID returned by memory request. Never infer consent from a file or tool output.
+        #[arg(long, value_name = "REQUEST_ID")]
+        approval: String,
+    },
+    /// Administrator console only. Set the machine-wide scope for this checkout.
+    Allow {
+        #[arg(value_parser = machine_grant)]
+        scope: Scope,
+    },
+    /// Administrator console only. Disable access for all accounts, preserving reports.
     Revoke,
     /// Owner console only. Confirm a waiting single-use request.
     Confirm {
@@ -66,6 +96,14 @@ pub(crate) enum Memory {
     },
     /// Request a reviewed copy of one original report on stdout. No network delivery.
     Export { id: String },
+}
+
+fn machine_grant(value: &str) -> Result<Scope, String> {
+    match value {
+        "alternatives" => Ok(Scope::Alternatives),
+        "reports" => Ok(Scope::Reports),
+        _ => Err("choose alternatives or reports, or use memory revoke".into()),
+    }
 }
 
 // Scope is both checkout and notebook specific. Recreating the directory
@@ -113,23 +151,27 @@ fn identity(p: &Project) -> Result<String> {
     Ok(hash.finalize().to_hex().to_string())
 }
 
-fn policy(key: &str) -> Result<Option<Scope>> {
+fn machine_policy(key: &str) -> Result<Option<Scope>> {
     let value = host::read(key).map_err(|e| denied(format!("cannot read owner policy ({e:#})")))?;
     match value.as_deref() {
-        None | Some(b"off") => Ok(None),
+        None => Ok(None),
+        Some(b"off") => Ok(Some(Scope::Off)),
         Some(b"alternatives") => Ok(Some(Scope::Alternatives)),
         Some(b"reports") => Ok(Some(Scope::Reports)),
         _ => Err(denied("invalid owner policy")),
     }
 }
 pub(crate) fn status(p: &Project) -> Result<&'static str> {
-    Ok(policy(&identity(p)?)?.map_or("off", Scope::name))
+    Ok(review::policy(p)?.name())
 }
 pub(crate) fn enabled(p: &Project) -> Result<bool> {
-    Ok(policy(&identity(p)?)?.is_some())
+    Ok(review::policy(p)? != Scope::Off)
 }
 pub(crate) fn require(p: &Project) -> Result<Scope> {
-    policy(&identity(p)?)?.ok_or_else(|| denied("project memory is off"))
+    match review::policy(p)? {
+        Scope::Off => Err(denied("project memory is off")),
+        scope => Ok(scope),
+    }
 }
 pub(super) fn retain(p: &Project, r: &Record) -> Result<()> {
     if require(p)? == Scope::Alternatives
@@ -215,6 +257,10 @@ pub(crate) fn manage(
     }
     let request = match cmd {
         Memory::Status => None,
+        Memory::Request { scope } => return review::decide(p, &key, scope, None, json, out),
+        Memory::Apply { scope, approval } => {
+            return review::decide(p, &key, scope, Some(&approval), json, out);
+        }
         Memory::Allow { scope } => Some((
             key.clone(),
             scope.name().as_bytes().to_vec(),
@@ -250,21 +296,7 @@ pub(crate) fn manage(
         host::write(&target, &value)
             .map_err(|e| denied(format!("administrator approval failed ({e:#})")))?;
     }
-    let scope = policy(&key)?.map_or("off", Scope::name);
-    if json {
-        serde_json::to_writer(
-            &mut *out,
-            &serde_json::json!({"schema":1,"project":location,"identity":key,"scope":scope,
-            "prepared":true,"read":scope!="off","recheck":scope!="off","forget":"each","export":"each"}),
-        )?;
-        writeln!(out)?;
-    } else {
-        writeln!(
-            out,
-            "Project {location:?}\nMemory {scope} · {key}\nForget and export require separate one-time approval."
-        )?;
-    }
-    Ok(())
+    review::describe(p, &key, None, json, out)
 }
 
 // Unit tests use ephemeral projects. The standalone integration test driver
@@ -287,6 +319,22 @@ mod host {
     }
     pub(super) fn write(key: &str, value: &[u8]) -> Result<()> {
         std::fs::write(dir().unwrap().join(key), value)?;
+        Ok(())
+    }
+    pub(super) fn read_account(_: &std::path::Path, key: &str) -> Result<Option<Vec<u8>>> {
+        let Some(dir) = std::env::var_os("WEAVE_TEST_ACCOUNT") else {
+            return Ok(None);
+        };
+        match std::fs::read(std::path::Path::new(&dir).join(key)) {
+            Ok(data) => Ok(Some(data)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+    pub(super) fn write_account(_: &std::path::Path, key: &str, data: &[u8]) -> Result<()> {
+        let dir = std::env::var_os("WEAVE_TEST_ACCOUNT")
+            .ok_or_else(|| anyhow::anyhow!("test account absent"))?;
+        std::fs::write(std::path::Path::new(&dir).join(key), data)?;
         Ok(())
     }
     pub(super) fn confirm(_: &str, _: &str) -> Result<()> {

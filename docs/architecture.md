@@ -319,6 +319,12 @@ In the other order, a newer note or pass on the same option cannot close a separ
 
 `memories --json` exposes the original comparison in `original_state`, the current reminder in `state` and the attempts in `rechecks`. A rechecked report can still supply constraints on a newly observed path. Active code findings survive and an old timing bound stays withdrawn while its original inputs differ. Uncited dependencies, the accuracy of observations and real execution remain the caller's responsibility.
 
+## Account approval
+
+The trusted agent presents a proposed memory scope and relays the owner's decision. Weave neither parses the conversation nor authenticates a speaker. A process running under the same OS account can exercise the agent's authority. [Review the trust boundary](decisions.md#a-private-trial-for-one-checkout) before enabling memory.
+
+An account review binds a random identifier to the checkout and notebook directory identity, previous account and machine settings, requested scope and issue time. Preparing another review replaces the pending one without changing access. A matching application under the checkout writer lock replaces the account policy and consumes the review together. Requests expire after an hour. The effective scope never exceeds a configured machine restriction. Existing checkout files and graph generation 49 remain unchanged.
+
 ## Four foundations
 
 The retained graph binds a reported **intent** to the checkout. An intent includes an outcome and may include constraints, invariants, a proposed improvement and a measure. **Architecture** describes components, interfaces, state ownership or boundaries. **Behavior** describes operations, flows, configuration, effects and failure paths. **Reasoning** accounts for decisions, tradeoffs, rejected approaches and assumptions. An operational check can support a guarantee. The guarantee still belongs to intent.

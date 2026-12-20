@@ -25,7 +25,7 @@ This adds a local index, a project copy of Weave, skills and a short note in you
 
 Keep the downloads and build outside the project you want to set up.
 
-- **Windows x64.** Look in [GitHub Releases](https://github.com/xxrgo/weave/releases) for the exact ZIP named in the [release record](https://github.com/xxrgo/weave/blob/main/releases/49-r1-p2.md). Check the ZIP's SHA-256 against that record before extracting it, then check `weave.exe` against the same record before running it. Stop on a mismatch. The bundle is unsigned.
+- **Windows x64.** Look in [GitHub Releases](https://github.com/xxrgo/weave/releases) for the exact ZIP named in the [release record](https://github.com/xxrgo/weave/blob/main/releases/49-r2.md). Check the ZIP's SHA-256 against that record before extracting it, then check `weave.exe` against the same record before running it. Stop on a mismatch. The bundle is unsigned.
 - **Other platforms or no matching ZIP.** Clone [xxrgo/weave](https://github.com/xxrgo/weave) and verify the checkout's origin and commit against the repository's `main` branch. In that checkout, run `cargo build --release --locked` with [the required toolchain](#build-from-source). Use the resulting `target/release/weave` or `target\release\weave.exe`.
 
 Return to your own project root for setup. Use the full path to the executable you just verified or built.
@@ -149,7 +149,7 @@ An explicit `setup --codex` adds a project-only Codex `UserPromptSubmit` handler
 
 ### Upgrade a prepared project
 
-Copy the [update prompt](docs/migrations/49-r1/update.md) into your project's chat. For an older index, replacement CLI or shared installation, use the [migration prompt](docs/migrations/49-r1/migrate.md). Both work in any project. Print them from the trusted target executable with `weave guide update` and `weave guide migrate`. The [prompt history](docs/migrations/README.md) tracks revisions separately from installations.
+Copy the [update prompt](docs/migrations/49-r2/update.md) into your project's chat. For an older index, replacement CLI or shared installation, use the [migration prompt](docs/migrations/49-r2/migrate.md). Both work in any project. Print them from the trusted target executable with `weave guide update` and `weave guide migrate`. The [prompt history](docs/migrations/README.md) tracks revisions separately from installations.
 
 This build uses extractor generation **49**. Check the executable's hash and `weave guide project --json` before replacing a client. Back up local state and instructions. Update all clients of an index together, including any editor integration. An old client can refuse a newer graph. Use `scan --no-refresh` to inspect existing project evidence without publishing a graph, or `--stateless` to skip all project state.
 
@@ -308,7 +308,9 @@ Removing the entire 80 ms step would leave 1,920 ms with other work fixed. That 
 
 A prepared checkout keeps a rebuildable source index in `.weave/graph.v1`. Explicitly retained investigation reports are separate in `.weave/records.v1.json`. A new scan joins the current locations to the most recent applicable evidence for each intent. A changed source, premise or test can require a recheck without changing independent guarantees. Select a linked goal in the offline Workbench to see its intent, architecture, behavior, reasoning and checks. Select the live investigation to trace back.
 
-**Memory is off by default.** Check `weave memory status`. An owner can approve grounded alternatives once for this checkout, allow broader reports separately or revoke access. Each deletion or explicit export needs a fresh decision. See [owner review and trust limits](docs/decisions.md#a-private-trial-for-one-checkout). Agent instructions cannot authorize the CLI.
+**Memory is off by default.** Ask your agent to enable memory in the current checkout. Review the scope it shows and reply “approve” in chat. Choose `alternatives` for blocked ideas or `reports` for broader evidence and rechecks. The agent can apply the decision for your OS account without an administrator prompt. Ask it to turn memory off to revoke access and keep history.
+
+Check `weave memory status`. Weave trusts the agent to relay your decision and cannot authenticate the chat itself. An administrator restriction takes precedence. Each deletion or explicit export still needs separate owner confirmation. See [owner review and trust limits](docs/decisions.md#a-private-trial-for-one-checkout).
 
 Setup alone cannot know why a decision was made. An authorized agent can retain it with `remember`. Ordinary queries never automatically record a prompt, turn a suggestion into a decision or certify a test. Stateless operation bypasses all project storage.
 
