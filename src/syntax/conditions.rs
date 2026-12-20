@@ -11,6 +11,9 @@ fn parameter(node: Node, f: &Function, source: &str) -> Option<(usize, bool)> {
     let condition = peel(node.child_by_field_name("condition")?)?;
     let (leaf, positive) = match condition.kind() {
         "not_operator" => (peel(only(condition)?)?, false),
+        "unary_expression" if condition.child(0)?.kind() == "not" => {
+            (peel(only(condition)?)?, false)
+        }
         "unary_expression" | "prefix_unary_expression" if condition.child(0)?.kind() == "!" => {
             (peel(only(condition)?)?, false)
         }
@@ -30,7 +33,7 @@ fn parameter(node: Node, f: &Function, source: &str) -> Option<(usize, bool)> {
 }
 
 fn exits(mut arm: Node) -> bool {
-    if arm.kind() == "else_clause" {
+    if matches!(arm.kind(), "else_clause" | "else_statement") {
         let Some(body) = only(arm) else { return false };
         arm = body;
     }
@@ -63,7 +66,7 @@ pub(super) fn observe(
 ) -> Option<Decision> {
     if !matches!(
         node.kind(),
-        "if_statement" | "if_expression" | "elif_clause"
+        "if_statement" | "if_expression" | "elif_clause" | "elseif_statement"
     ) {
         return None;
     }
@@ -84,7 +87,7 @@ pub(super) fn observe(
         then_end: then.end_position().row as u32 + 1,
         // Python elif clauses are siblings of one another. A true arm
         // skips all remaining clauses, even for a guard inside that arm.
-        end: if node.kind() == "elif_clause" {
+        end: if matches!(node.kind(), "elif_clause" | "elseif_statement") {
             parent
         } else {
             node
@@ -98,6 +101,6 @@ pub(super) fn observe(
         // elif with an early return cannot establish an exit for all others.
         else_exits: node
             .child_by_field_name("alternative")
-            .is_some_and(|n| n.kind() == "else_clause" && exits(n)),
+            .is_some_and(|n| matches!(n.kind(), "else_clause" | "else_statement") && exits(n)),
     })
 }

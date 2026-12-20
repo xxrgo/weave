@@ -6,7 +6,21 @@ You or your coding agent decide what matters. A scan needs no model, account, ne
 
 ## Install with your agent
 
-Open **your project** in Codex or Claude Code. Paste this once in a chat that can download files and run commands. Already using Weave? [Update your installation](#upgrade-a-prepared-project).
+Open **your project** in Codex or Claude Code. Already using Weave? [Update your installation](#upgrade-a-prepared-project).
+
+If you received the Windows ZIP directly, [verify it](#get-the-cli) and extract it outside your project. Give your agent the extracted folder path and this prompt.
+
+```text
+Install Weave from the verified folder I supplied. Use its weave.exe
+to confirm that "guide project --json" reports 50-r1 and extractor
+50 and that "languages" lists Lua. Read "guide init". From my project
+root run "setup --instructions --local-cli". Preserve local edits
+and stop on conflicts. Check "status" and scan one source file with
+the installed copy in .weave. Leave hooks and memory permissions
+unchanged. Do not commit.
+```
+
+For a first installation from GitHub, paste this in a chat that can download files and run commands.
 
 ```text
 Install Weave in this project from https://github.com/xxrgo/weave
@@ -23,9 +37,9 @@ This adds a local index, a project copy of Weave, skills and a short note in you
 
 ### Get the CLI
 
-Keep the downloads and build outside the project you want to set up.
+Keep the downloads and build outside the project you want to set up. For Lua support, use a verified build of this source or a distribution that reports extractor 50 and lists Lua in `weave languages`. The earlier 49-r2 archive predates this pack.
 
-- **Windows x64.** Look in [GitHub Releases](https://github.com/xxrgo/weave/releases) for the exact ZIP named in the [release record](https://github.com/xxrgo/weave/blob/main/releases/49-r2.md). Check the ZIP's SHA-256 against that record before extracting it, then check `weave.exe` against the same record before running it. Stop on a mismatch. The bundle is unsigned.
+- **Windows x64.** Use a trusted copy of the 50-r1 release record. Check the ZIP's SHA-256 against that record before extracting it, then check `weave.exe` against the same record before running it. Stop on a mismatch. The bundle is unsigned. If downloading from [GitHub Releases](https://github.com/xxrgo/weave/releases), use only the exact archive named in the corresponding record.
 - **Other platforms or no matching ZIP.** Clone [xxrgo/weave](https://github.com/xxrgo/weave) and verify the checkout's origin and commit against the repository's `main` branch. In that checkout, run `cargo build --release --locked` with [the required toolchain](#build-from-source). Use the resulting `target/release/weave` or `target\release\weave.exe`.
 
 Return to your own project root for setup. Use the full path to the executable you just verified or built.
@@ -149,9 +163,9 @@ An explicit `setup --codex` adds a project-only Codex `UserPromptSubmit` handler
 
 ### Upgrade a prepared project
 
-Copy the [update prompt](docs/migrations/49-r2/update.md) into your project's chat. For an older index, replacement CLI or shared installation, use the [migration prompt](docs/migrations/49-r2/migrate.md). Both work in any project. Print them from the trusted target executable with `weave guide update` and `weave guide migrate`. The [prompt history](docs/migrations/README.md) tracks revisions separately from installations.
+Copy the [update prompt](docs/migrations/50-r1/update.md) into your project's chat. For an older index, replacement CLI or shared installation, use the [migration prompt](docs/migrations/50-r1/migrate.md). Both work in any project. Print them from the trusted target executable with `weave guide update` and `weave guide migrate`. The [prompt history](docs/migrations/README.md) tracks revisions separately from installations.
 
-This build uses extractor generation **49**. Check the executable's hash and `weave guide project --json` before replacing a client. Back up local state and instructions. Update all clients of an index together, including any editor integration. An old client can refuse a newer graph. Use `scan --no-refresh` to inspect existing project evidence without publishing a graph, or `--stateless` to skip all project state.
+This build uses extractor generation **50**. Check the executable's hash and `weave guide project --json` before replacing a client. Back up local state and instructions. Update all clients of an index together, including any editor integration. An old client can refuse a newer graph. Use `scan --no-refresh` to inspect existing project evidence without publishing a graph, or `--stateless` to skip all project state.
 
 Use `setup --instructions` to rebuild the index and refresh recognized skills and managed instructions. Plain `setup` only prepares the index. Use `teach` for guidance alone. An edited managed guide stops installation. A different local executable needs a separate, verified replacement. Saved reports remain on disk and require [owner permission](docs/decisions.md#a-private-trial-for-one-checkout) to read or update.
 
@@ -250,13 +264,15 @@ Use repository-relative paths. Accepted references include `file#symbol`, `file:
 
 ## Language packs
 
-Run `weave languages` to see the extensions and limits of the five packs built into this executable. Use `weave languages --json` for a machine-readable list. They work offline without setup. A scan reports file counts by pack in `coverage.packs` for the checkout and `coverage.scope.packs` for the selection.
+Run `weave languages` to see the extensions and limits of the six packs built into this executable. Use `weave languages --json` for a machine-readable list. They work offline without setup. A scan reports file counts by pack in `coverage.packs` for the checkout and `coverage.scope.packs` for the selection.
 
 - **Rust** and **Python** each have a pack for declarations, calls, tests and local modules. A direct `self.method()` can lead to a method on a known owner.
+- **Lua** supports `.lua` files, local functions, table functions, colon methods and literal `require` calls. Try `weave scan --stateless --anchor "rank.lua#M::pick"` or select a line in a script. [Lua examples and limits](docs/architecture.md#lua-modules-and-scripts) cover module paths, returned values and dynamic dispatch.
 - **JavaScript and TypeScript** share a pack, including JSX and TSX. A TSX caller can reach a TS helper. A named import can follow explicit re-exports and aliases, including a named function exported as the default. Use a range to select a top-level callback. Check the cited import chain against the project's loader.
 - **C#** supports type and method anchors such as `weave scan --stateless --anchor "Price.cs#Shop::Price::Quote"`. Weave can follow simple same-owner calls and explicit static calls in the same namespace. Check assembly references, conditional compilation and runtime dispatch separately.
 - **C++** has a separate syntax index for definitions, call expressions and supporting declarations, including code in tests. A targeted scan can follow a typed receiver, identify a visible header and cite nearby checks. [Inspect data and directives](docs/architecture.md#inspect-a-c-data-dependency) to trace constants, tables, wrappers and guarded macros. Optional compiler reports are experimental and unverified. Check the build, dispatch and actual execution independently.
 - Other eligible UTF-8 files, including unfamiliar extensions, participate through file paths, labels, exact occurrences and explicit records. A diagnostic in a test-like path establishes an occurrence only.
+
 See [how language packs supply evidence](docs/architecture.md#language-packs) for supported bindings and the checks needed when adding a language.
 
 ## Continuing an investigation

@@ -18,6 +18,22 @@ pub(crate) struct LanguagePack {
 
 pub(crate) const PACKS: &[LanguagePack] = &[
     LanguagePack {
+        id: Pack::Lua,
+        grammar: Some(Lang::Lua),
+        declaration_suffixes: &[],
+        name: "Lua",
+        extensions: &["lua"],
+        capabilities: &[
+            "definitions",
+            "calls",
+            "tests",
+            "modules",
+            "receivers",
+            "work",
+        ],
+        limits: "Static local functions, table methods and literal require paths. Check custom loaders, globals and metatables separately.",
+    },
+    LanguagePack {
         id: Pack::Rust,
         grammar: Some(Lang::Rust),
         declaration_suffixes: &[],

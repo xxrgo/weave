@@ -10,6 +10,7 @@ pub(super) enum Lang {
     TypeScript,
     Tsx,
     CSharp,
+    Lua,
 }
 
 /// What a named node means to the extractor.
@@ -51,6 +52,7 @@ impl Lang {
             Self::TypeScript => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
             Self::Tsx => tree_sitter_typescript::LANGUAGE_TSX.into(),
             Self::CSharp => tree_sitter_c_sharp::LANGUAGE.into(),
+            Self::Lua => tree_sitter_lua::LANGUAGE.into(),
         }
     }
 
@@ -64,6 +66,7 @@ impl Lang {
         }
         match self {
             Self::CSharp => super::csharp::role(kind),
+            Self::Lua => super::lua::role(kind),
             Self::Rust => match kind {
                 "function_item" => Role::Function,
                 "closure_expression" => Role::Closure,

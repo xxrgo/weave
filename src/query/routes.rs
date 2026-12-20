@@ -127,6 +127,9 @@ pub(super) fn target_with(
     if from.pack == Pack::CSharp {
         return g.csharp_target(owner.ok_or(Stop::Receiver)?, call);
     }
+    if from.pack == Pack::Lua {
+        return g.lua_target(owner.ok_or(Stop::Receiver)?, call, proof);
+    }
     let ctor = call.construction.as_deref().map(|(_, name)| name);
     let local_name = ctor.or_else(|| call.receiver.is_none().then_some(&call.name));
     let mut imports = syntax
@@ -341,6 +344,9 @@ pub(super) fn possible(g: &Graph<'_>, site: Site, c: &Call) -> bool {
         return false;
     }
     let imports = &g.doc(site).entry.syntax.imports;
+    if g.pack(site) == Pack::Lua {
+        return g.definitions.contains_key(&c.name) || g.lua_import(site, c);
+    }
     c.method_binding.is_some()
         || c.construction.is_some()
         || g.definitions.contains_key(&c.name)
@@ -414,6 +420,7 @@ pub(super) fn walk(g: &Graph<'_>, root: Site, task: &super::Task) -> Walk {
                 Err(reason) => {
                     let syntax = &g.doc(site).entry.syntax;
                     let imported = call.construction.is_some()
+                        || g.pack(site) == Pack::Lua && g.lua_import(site, call)
                         || call.receiver.is_none()
                             && syntax.imports.iter().any(|b| b.local == call.name)
                             && !owner.calls.iter().any(|c| {
@@ -475,7 +482,7 @@ pub(super) fn walk(g: &Graph<'_>, root: Site, task: &super::Task) -> Walk {
 /// Value provenance in addition to the invocation site itself.
 pub(super) fn support(g: &Graph<'_>, edge: Edge) -> Vec<crate::model::Evidence> {
     let mut out = Vec::new();
-    if g.pack(edge.owner) == Pack::JavaScript {
+    if matches!(g.pack(edge.owner), Pack::JavaScript | Pack::Lua) {
         return trace(g, edge).map(|(_, via)| via).unwrap_or_default();
     }
     if g.pack(edge.owner) != Pack::Python {

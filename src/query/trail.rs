@@ -29,7 +29,8 @@ pub(crate) fn linked_files(g: &Graph<'_>, site: Site) -> usize {
     }
     let mut files = BTreeSet::new();
     for (index, call) in f.calls.iter().enumerate().take(96) {
-        if !call.qualified
+        if doc.pack != crate::facts::Pack::Lua
+            && !call.qualified
             && (call.receiver.is_some()
                 || !doc
                     .entry

@@ -69,7 +69,17 @@ impl<'a> Graph<'a> {
                         .push(owner);
                     for (index, c) in f.calls.iter().enumerate() {
                         let edge = Edge { owner, index };
-                        if c.receiver.is_none()
+                        if doc.pack == Pack::Lua
+                            && let Some(remote) = Graph::lua_remote(snapshot, owner, c)
+                        {
+                            names
+                                .renamed
+                                .entry(remote.to_owned())
+                                .or_default()
+                                .push(edge);
+                        }
+                        if doc.pack != Pack::Lua
+                            && c.receiver.is_none()
                             && let Some(remote) = renames.get(c.name.as_str())
                             && *remote != &c.name
                         {
@@ -203,6 +213,9 @@ impl<'a> Graph<'a> {
         }
         if self.pack(target) == Pack::CSharp {
             return self.csharp_target(edge.owner, call) == Ok(target);
+        }
+        if self.pack(target) == Pack::Lua {
+            return self.lua_target(edge.owner, call, None) == Ok(target);
         }
         if let Some(owner) = &self.function(target).owner {
             let from = self.function(edge.owner);

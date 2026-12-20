@@ -2,6 +2,7 @@
 //! grammar doesn't inherit binding or built-in semantics by falling through.
 mod csharp;
 mod javascript;
+mod lua;
 pub(super) mod python;
 pub(super) mod rust;
 use crate::{
@@ -94,7 +95,7 @@ impl Pack {
 
     pub(crate) fn receiver(self) -> &'static str {
         match self {
-            Self::Rust | Self::Python => "self",
+            Self::Rust | Self::Python | Self::Lua => "self",
             Self::JavaScript | Self::CSharp | Self::Cpp => "this",
             Self::Text => "",
         }
@@ -134,7 +135,7 @@ impl Pack {
                 ) || (name == "from" && call.receiver.as_deref() == Some("Array"))
             }
             Self::CSharp => matches!(name, "ToArray" | "ToList" | "ReadAllLines" | "ReadAllText"),
-            Self::Cpp | Self::Text => false,
+            Self::Lua | Self::Cpp | Self::Text => false,
         }
     }
 }

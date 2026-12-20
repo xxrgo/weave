@@ -1,0 +1,8 @@
+Update Weave in the active project to 50-r1, extractor 50. Keep the current installation scope, local instructions and permission settings. Follow project rules.
+
+1. Identify the checkout, normal chat directory and active clients. Verify the target executable against a trusted distribution record or a verified source revision and locked build. Check that `weave guide project --json` reports 50-r1 and extractor 50 and that `weave languages --json` lists Lua.
+2. Inventory the clients, index generation, both hosts' skills, instruction blocks, overrides, hooks and settings before any index refresh. An older prepared index needs rebuilding even if this checkout has no Lua files. For an older index, a binary replacement or mixed clients, use this build's `weave guide migrate` and complete that process.
+3. Back up affected files outside the checkout and check the copies. Keep existing guidance if current. Use `teach` for guidance alone, `setup` for an index alone, `setup --skills` for indexed skills or `setup --instructions` for a full installation if appropriate. Keep edited or unrelated files. No skills were changed or retired for 50-r1.
+4. Compare the inventories. Check effective guidance in a fresh session, verify a representative stateless scan against source and check that repeating setup is stable. If a check fails, restore only this update's changes from the backup and verify the prior installation.
+
+Report the versions, checks, remaining conflicts and recovery location. Preserve notebook identity and history. Do not change memory permissions, trust or hooks, edit application code, commit or push.

@@ -37,6 +37,7 @@ pub(super) fn member(n: Node) -> Option<(Node, Node)> {
         "attribute" => ("object", "attribute"),
         "member_expression" => ("object", "property"),
         "member_access_expression" => ("expression", "name"),
+        "dot_index_expression" => ("table", "field"),
         "field_expression" if n.child_by_field_name("value").is_some() => ("value", "field"),
         "field_expression" => ("argument", "field"),
         _ => return None,
@@ -72,6 +73,9 @@ fn borrowed(n: Node) -> Option<Node> {
     }
 }
 pub(super) fn iteration<'a>(n: Node, src: &'a str) -> Option<(&'a str, &'a str)> {
+    if n.kind() == "for_statement" && n.child_by_field_name("clause").is_some() {
+        return super::lua::iteration(n, src);
+    }
     let (var, input) = match n.kind() {
         "for_expression" => ("pattern", "value"),
         "for_statement" | "foreach_statement" => ("left", "right"),

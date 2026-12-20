@@ -22,7 +22,40 @@ Paths use forward slashes relative to the root. Line and column numbers are one-
 
 `weave languages --json` reads the compiled registry. Each entry gives a stable pack ID, extensions, declaration-only suffixes, capabilities and limits. File selection and content exclusions happen before analysis. `coverage.packs` counts admitted files by ID, including `text` for eligible files without a parser. `coverage.scope.packs` counts the selected subset. A file can belong to a pack even if parsing stops or a call has no known target. Use the entry status, gaps and stops to decide what to check next.
 
-The registry in `src/syntax/packs.rs` selects a grammar by extension. The parser records observations in `src/facts.rs`. A snapshot associates those observations with a path, content digest and extractor generation. Resolution in `src/query/packs/` sees only the admitted snapshot. The shared queries compare observations and supply checks. For example, all five packs can supply a loop over one collection with a membership check and an append on a miss. The same growth question asks the agent to compare equality, order, memory and work at two input sizes. Only the agent can check those outcomes.
+The registry in `src/syntax/packs.rs` selects a grammar by extension. The parser records observations in `src/facts.rs`. A snapshot associates those observations with a path, content digest and extractor generation. Resolution in `src/query/packs/` sees only the admitted snapshot. The shared queries compare observations and supply checks. For example, two loops comparing keys from distinct collections can raise the same growth question in different languages. Check equality, order, memory and work at two input sizes. Only the agent can check those outcomes.
+
+### Lua modules and scripts
+
+Weave reads `.lua` source offline. It never runs a script or loads a module. For example, place these two files in a disposable directory.
+
+`core/rank.lua`
+
+```lua
+local M = {}
+function M.pick(xs)
+    table.sort(xs)
+    return xs[1]
+end
+return M
+```
+
+`screen.lua`
+
+```lua
+local rank = require "core.rank"
+local function show(xs)
+    return rank.pick(xs)
+end
+return show
+```
+
+Run `weave scan --stateless --anchor "screen.lua#show"` there. Check the import, the returned table and the call to `M.pick`. To inspect callers, start at `core/rank.lua#M::pick`. For an executable script, select a line such as `main.lua:8`. The final run of top-level statements can appear as `chunk`. A module that directly returns an anonymous function can use `file.lua#return`.
+
+Try the input `{7, 1, 5}`. A minimum and the current code can both return `1`, but a caller that reuses the table sees a different order. Check empty sequences, ties, holes, custom comparators and side effects before replacing the sort. Index zero is a separate table key. Nested `ipairs` or `pairs` traversals comparing two items can raise a separate growth question.
+
+The Lua pack follows simple function bindings, table methods and explicitly returned fields. It distinguishes `M.pick(xs)` from `M:pick(xs)`, which passes an implicit receiver. A local binding can use a literal dotted or slash-separated `require` path, including a selected field. Weave checks the checkout root, `src/` and `lua/` for one admitted `name.lua` or `name/init.lua`. Competing paths, unsupported returns, shadowing or writes can stop the trace. The admitted files may differ from the runtime search path. Check `package.path`, custom loaders, global environments, metatables and dynamic table updates independently.
+
+In test sources, including `*_spec.lua`, a named test or a supported `it` callback can supply assertion evidence. Running the test remains a separate check. The pack targets standard Lua syntax. Dialect-specific extensions and `.luau` files have no dedicated parser. Run `cargo test --locked --test lua` from the Weave checkout for the executable checks. Earlier prepared indexes rebuild their derived observations with extractor generation 50.
 
 ### JavaScript and TypeScript imports
 

@@ -138,7 +138,10 @@ fn unshadowed(g: &Graph<'_>, edge: Edge, name: &str) -> bool {
 pub(super) fn bound(g: &Graph<'_>, edge: Edge, dest: Site) -> bool {
     // These packs expose actual parameter and ownership facts. Parsing the
     // declaration line here would lose multiline signatures and typed methods.
-    if matches!(g.pack(edge.owner), Pack::JavaScript | Pack::CSharp) {
+    if matches!(
+        g.pack(edge.owner),
+        Pack::JavaScript | Pack::CSharp | Pack::Lua
+    ) {
         return super::routes::resolve(g, edge) == Ok(dest);
     }
     let call = g.call(edge);
@@ -210,9 +213,8 @@ pub(super) fn cyclic(g: &Graph<'_>, site: Site, path: &[Edge]) -> bool {
         if !same {
             return false;
         }
-        if c.qualified
-            && g.pack(site) == Pack::Rust
-            && let Ok(dest) = super::routes::resolve(g, Edge { owner: site, index })
+        if (c.qualified && g.pack(site) == Pack::Rust || g.pack(site) == Pack::Lua)
+            && let Ok((dest, _)) = super::routes::trace(g, Edge { owner: site, index })
             && dest != site
             && path.iter().all(|e| e.owner != dest)
         {

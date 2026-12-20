@@ -40,6 +40,7 @@ mod items;
 mod javascript;
 mod keys;
 mod lang;
+mod lua;
 mod mutations;
 mod native;
 mod outputs;
@@ -142,7 +143,11 @@ pub fn extract(path: &str, source: &str) -> Syntax {
         return incomplete;
     };
     let root = tree.root_node();
-    let mut walker = Walker::new(lang, source, lang::is_test_path(path));
+    let mut walker = Walker::new(
+        lang,
+        source,
+        lang::is_test_path(path) || lang == Lang::Lua && lua::test_path(path),
+    );
     walker.incomplete = root.has_error();
     walker.walk(root);
     walker.finish(root)
@@ -201,6 +206,7 @@ enum Plan {
 }
 
 struct Walker<'s> {
+    lua: lua::Bindings,
     lang: Lang,
     src: &'s str,
     test_path: bool,
@@ -276,6 +282,7 @@ fn named_args(args: Node) -> impl Iterator<Item = Node> {
 impl<'s> Walker<'s> {
     fn new(lang: Lang, src: &'s str, test_path: bool) -> Self {
         Self {
+            lua: Default::default(),
             lang,
             src,
             test_path,
@@ -429,6 +436,7 @@ impl<'s> Walker<'s> {
                     .is_some_and(|names| names.contains("*"))
             });
         let mut syntax = Syntax {
+            lua: None,
             result_uses: result_use::uses(
                 &self.functions,
                 self.assigned_results,
@@ -469,10 +477,16 @@ impl<'s> Walker<'s> {
         }
         self.parts.finish(&mut syntax, self.lang, root, self.src);
         self.inputs.finish(&mut syntax, self.lang);
+        if self.lang == Lang::Lua {
+            self.lua.finish(root, self.src, &mut syntax);
+        }
         syntax
     }
 
     fn walk(&mut self, root: Node) {
+        let script = (self.lang == Lang::Lua)
+            .then(|| self.lua_script(root))
+            .flatten();
         let mut stack = vec![(root, Rc::new(Ctx::default()))];
         while let Some((node, ctx)) = stack.pop() {
             self.nodes += 1;
@@ -480,6 +494,14 @@ impl<'s> Walker<'s> {
                 self.incomplete = true;
                 return;
             }
+            let ctx = if let Some((offset, ref script)) = script
+                && node.parent() == Some(root)
+                && node.start_byte() >= offset
+            {
+                script.clone()
+            } else {
+                ctx
+            };
             let plan = if node.is_named() {
                 self.visit(node, &ctx)
             } else {
@@ -776,6 +798,9 @@ impl<'s> Walker<'s> {
 
     fn visit(&mut self, node: Node, ctx: &Rc<Ctx>) -> Plan {
         let here = start_line(node);
+        if self.lang == Lang::Lua && self.lua_skip(node, ctx) {
+            return Plan::Skip;
+        }
         if self.lang == Lang::CSharp && self.csharp_skip(node, ctx) {
             return Plan::Skip;
         }
@@ -1069,7 +1094,8 @@ impl<'s> Walker<'s> {
             })
         };
         let body = node.child_by_field_name("body");
-        let Some((name, is_test)) = named.filter(|_| body.is_some()) else {
+        let Some((name, is_test)) = named.filter(|_| body.is_some() || self.lang == Lang::Lua)
+        else {
             if ctx.func.is_none()
                 && self.lang.is_js()
                 && !self.test_path
@@ -1131,12 +1157,22 @@ impl<'s> Walker<'s> {
             } else {
                 None
             },
-            signature: bindings::signature(node, self.lang, self.src, owner.is_some())
-                .map(Box::new),
+            signature: if self.lang == Lang::Lua {
+                lua::signature(node, self.src)
+            } else {
+                bindings::signature(node, self.lang, self.src, owner.is_some())
+            }
+            .map(Box::new),
             owner,
             step: growth::step(node, self.src).map(Box::new),
             flow: boundary::flow(node, self.src, self.lang).map(Box::new),
-            work: work::output(node, self.src).into_iter().collect(),
+            work: if self.lang == Lang::Lua {
+                lua::output(node, self.src)
+            } else {
+                work::output(node, self.src)
+            }
+            .into_iter()
+            .collect(),
             start: start_line(node),
             end: line(node.end_position()),
             is_test,
@@ -1180,6 +1216,9 @@ impl<'s> Walker<'s> {
         if let Some(scope) = receiver {
             self.state.methods.push((scope, self.functions.len()));
         }
+        if self.lang == Lang::Lua {
+            self.lua.starts.push(node.start_byte());
+        }
         self.functions.push(function);
         Plan::Same(Rc::new(Ctx {
             func: Some(self.functions.len() - 1),
@@ -1201,6 +1240,9 @@ impl<'s> Walker<'s> {
     }
 
     fn enclosing_type(&self, node: Node) -> Option<String> {
+        if self.lang == Lang::Lua {
+            return lua::identity(node, self.src)?.0.map(str::to_owned);
+        }
         if self.lang == Lang::CSharp {
             return csharp::owner(node, self.src);
         }
@@ -1233,6 +1275,9 @@ impl<'s> Walker<'s> {
     }
 
     fn function_name(&self, node: Node) -> Option<String> {
+        if self.lang == Lang::Lua {
+            return Some(lua::identity(node, self.src)?.1.to_owned());
+        }
         if let Some(name) = node.child_by_field_name("name") {
             return Some(compact(self.text(name), MAX_NAME_CHARS));
         }
@@ -1262,6 +1307,7 @@ impl<'s> Walker<'s> {
             Lang::Rust => self.has_rust_test_attribute(node),
             Lang::Python => self.test_path && name.starts_with("test"),
             Lang::CSharp => csharp::test(node, self.src) || self.test_path,
+            Lang::Lua => self.test_path || name.starts_with("test_"),
             _ => false,
         }
     }
@@ -1331,6 +1377,11 @@ impl<'s> Walker<'s> {
                     f.child_by_field_name("property")?,
                     f.child_by_field_name("object"),
                 ),
+                "dot_index_expression" | "method_index_expression" if self.lang == Lang::Lua => (
+                    f.child_by_field_name("field")
+                        .or_else(|| f.child_by_field_name("method"))?,
+                    f.child_by_field_name("table"),
+                ),
                 "member_access_expression" if self.lang == Lang::CSharp => (
                     f.child_by_field_name("name")?,
                     f.child_by_field_name("expression"),
@@ -1355,6 +1406,8 @@ impl<'s> Walker<'s> {
         }
         let func_field = if node.kind() == "new_expression" {
             "constructor"
+        } else if self.lang == Lang::Lua {
+            "name"
         } else {
             "function"
         };
@@ -1377,7 +1430,9 @@ impl<'s> Walker<'s> {
             })
             .unwrap_or_default();
 
-        if self.lang.is_js() && lang::is_test_registrar(&name, receiver.as_deref()) {
+        if (self.lang.is_js() || self.lang == Lang::Lua && self.test_path)
+            && lang::is_test_registrar(&name, receiver.as_deref())
+        {
             self.register_test_callback(&arg_nodes);
         }
         if self.lang == Lang::Python
@@ -1386,11 +1441,19 @@ impl<'s> Walker<'s> {
             self.alias_write(id, callee, &name, &arg_nodes);
         }
         if lang::is_assertion(&name, receiver.as_deref())
+            || self.lang == Lang::Lua
+                && receiver
+                    .as_deref()
+                    .is_some_and(|r| r.starts_with("assert."))
             || self.lang == Lang::CSharp && receiver.as_deref() == Some("Assert")
         {
             self.site(ctx, |f| &mut f.assertions, at);
             let actual = if self.lang == Lang::CSharp {
                 csharp::assertion_input(&name, &arg_nodes)
+            } else if self.lang == Lang::Lua
+                && matches!(name.as_str(), "equal" | "equals" | "same" | "near")
+            {
+                arg_nodes.get(1).copied()
             } else {
                 arg_nodes.first().copied()
             };
@@ -1418,6 +1481,13 @@ impl<'s> Walker<'s> {
                 .child_by_field_name("function")
                 .is_some_and(|f| f.kind() == "scoped_identifier");
         let returned = node.parent().is_some_and(|parent| {
+            if self.lang == Lang::Lua {
+                return parent.kind() == "expression_list"
+                    && growth::only(parent) == Some(node)
+                    && parent
+                        .parent()
+                        .is_some_and(|n| n.kind() == "return_statement");
+            }
             matches!(
                 parent.kind(),
                 "return_statement" | "return_expression" | "arrow_expression_clause"
@@ -1505,6 +1575,7 @@ impl<'s> Walker<'s> {
         self.push_call(
             ctx,
             Call {
+                implicit_self: callee.kind() == "method_index_expression",
                 range_input,
                 receiver_changed,
                 name,
@@ -1561,7 +1632,7 @@ impl<'s> Walker<'s> {
         let Some(callback) = args.last().filter(|a| {
             matches!(
                 a.kind(),
-                "arrow_function" | "function_expression" | "function"
+                "arrow_function" | "function_expression" | "function" | "function_definition"
             )
         }) else {
             return;
@@ -1820,6 +1891,12 @@ impl<'s> Walker<'s> {
         let raw = self.text(node);
         // Bound work on huge literals before unescaping.
         let bound = |s: &str| text::truncate(s, MAX_LITERAL_CHARS * 2);
+        if self.lang == Lang::Lua {
+            return Some((
+                bound(self.text(node.child_by_field_name("content")?)),
+                raw.starts_with('['),
+            ));
+        }
         match node.kind() {
             "raw_string_literal" => Some((bound(text::between_quotes(raw, &['"'])?), true)),
             "string_literal" => Some((bound(text::between_quotes(raw, &['"'])?), false)),

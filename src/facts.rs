@@ -13,7 +13,22 @@ pub enum Pack {
     JavaScript,
     Cpp,
     CSharp,
+    Lua,
     Text,
+}
+
+/// Chunk-local names and the exact value a Lua module returns. A selector
+/// in exports is a lexical candidate, never the result of executing require.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LuaFile {
+    /// A reference preceding a chunk-local declaration may use a global.
+    pub hidden: BTreeSet<(usize, String)>,
+    pub script: Option<usize>,
+    pub scoped: BTreeMap<usize, Vec<Import>>,
+    pub tables: BTreeMap<String, u32>,
+    pub returned_table: Option<(String, u32)>,
+    pub exports: BTreeMap<String, (String, u32)>,
+    pub locals: BTreeSet<String>,
 }
 
 /// Snapshot-local positions. Never serialize these across changes to
@@ -42,6 +57,8 @@ pub(crate) struct NameIndex {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Syntax {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lua: Option<Box<LuaFile>>,
     /// Local call indices (producer, reader, argument slot) for a direct
     /// local binding. A pair says nothing about which implementation runs.
     pub result_uses: BTreeMap<usize, Vec<(usize, usize, usize)>>,
@@ -991,6 +1008,9 @@ pub struct Call {
     /// A namespace path (e.g. Rust self::item), not a field receiver.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub qualified: bool,
+    /// A Lua colon call supplies its receiver as an implicit first argument.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub implicit_self: bool,
     /// Final identifier without a receiver or namespace.
     pub name: String,
     pub line: u32,
