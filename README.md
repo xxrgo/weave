@@ -111,7 +111,7 @@ the current setting. Verify any change with "memory status".
 
 ```text
 Install Weave from the verified folder I supplied. Use its weave.exe
-to confirm that "guide project --json" reports 52-r2 and extractor
+to confirm that "guide project --json" reports 52-r3 and extractor
 52 and that "languages" lists Lua. Read "guide init". From my project
 root run "setup --instructions --local-cli". Preserve local edits
 and stop on conflicts. Check "status" and scan one source file with
@@ -139,11 +139,11 @@ Keep the download or source checkout outside the project you want to investigate
 
 ### Windows x64
 
-1. Download the [52-r2 Windows ZIP](https://github.com/xxrgo/weave/releases/tag/52-r2). The bundle is unsigned.
-2. Compare the ZIP’s SHA-256 with a trusted copy of the [release record](https://github.com/xxrgo/weave/blob/main/releases/52-r2.md) before extracting it. Check `weave.exe` against the same record before running it. Stop on any mismatch.
+1. Download the [52-r3 Windows ZIP](https://github.com/xxrgo/weave/releases/tag/52-r3). The bundle is unsigned.
+2. Compare the ZIP’s SHA-256 with a trusted copy of the [release record](https://github.com/xxrgo/weave/blob/main/releases/52-r3.md) before extracting it. Check `weave.exe` against the same record before running it. Stop on any mismatch.
 3. Open PowerShell in the extracted folder. Use `.\weave.exe` in place of `weave` in the examples.
 
-The 52-r2 bundle predates the Workbench shown above. [Build from source](#build-from-source) for the updated interface, the `--include-source` option, or another platform.
+The Windows bundle includes the Workbench shown above. For another platform, [build from source](#build-from-source).
 
 ### Build from source
 
@@ -159,7 +159,7 @@ Run `./target/release/weave` on Unix or `.\target\release\weave.exe` on Windows.
 
 ### Upgrade a prepared project
 
-Use the [update prompt](docs/migrations/52-r2/update.md) in your project chat. For a replacement executable, older index, or shared installation, use the [migration prompt](docs/migrations/52-r2/migrate.md). Back up local state and coordinate all readers before refreshing a shared index. See [upgrade checks](docs/setup.md#upgrade-a-prepared-project) and [prompt history](docs/migrations/README.md).
+Use the [update prompt](docs/migrations/52-r3/update.md) in your project chat. For a replacement executable, older index, or shared installation, use the [migration prompt](docs/migrations/52-r3/migrate.md). Back up local state and coordinate all readers before refreshing a shared index. See [upgrade checks](docs/setup.md#upgrade-a-prepared-project) and [prompt history](docs/migrations/README.md).
 
 For **Lua**, check that `weave guide project --json` reports extractor 52 and `weave languages` lists Lua. Extractor 50 could crash on Lua loops or associate a comparison with the wrong function.
 

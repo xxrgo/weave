@@ -71,7 +71,7 @@ A new worktree may contain the project note while lacking installed skills or a 
 
 ## Upgrade a prepared project
 
-Copy the [update prompt](migrations/52-r2/update.md) into your project's chat. For an older index, replacement CLI or shared installation, use the [migration prompt](migrations/52-r2/migrate.md). Both work in any project. Print them from the trusted target executable with `weave guide update` and `weave guide migrate`. The [prompt history](migrations/README.md) tracks revisions separately from installations.
+Copy the [update prompt](migrations/52-r3/update.md) into your project's chat. For an older index, replacement CLI or shared installation, use the [migration prompt](migrations/52-r3/migrate.md). Both work in any project. Print them from the trusted target executable with `weave guide update` and `weave guide migrate`. The [prompt history](migrations/README.md) tracks revisions separately from installations.
 
 This build uses extractor generation **52**. Check the executable's hash and `weave guide project --json` before replacing a client. Back up local state and instructions. Update all clients of an index together, including any editor integration. An old client can refuse a newer graph. Use `scan --no-refresh` to inspect existing project evidence without publishing a graph, or `--stateless` to skip all project state.
 

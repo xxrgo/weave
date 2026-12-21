@@ -82,7 +82,7 @@ Open the printed loopback URL. In this example, select the guard in `book_shippi
 
 Reload an ordinary task view to query the current checkout again. The page flags a changed snapshot or a missing linked finding. Press **Ctrl+C** to stop. `--once` stops after the first successful page request. A busy `--port` falls back to an available port.
 
-In the current source build, add `--include-source` to `scan` or `ask` with `--html` or `--serve` to inspect the selected line in context. Expand **Source** in the Inspector on small screens. The Workbench uses the same in-memory snapshot as the report. It skips branch references, text-only matches, missing or mismatched files, and unusually long lines. Up to 64 short excerpts can travel with a page. **Review the code before sharing the HTML.** Collapsing the panel leaves the excerpts in the file. Omit the flag to keep these excerpts out of the page.
+In 52-r3 and later, add `--include-source` to `scan` or `ask` with `--html` or `--serve` to inspect the selected line in context. Expand **Source** in the Inspector on small screens. The Workbench uses the same in-memory snapshot as the report. It skips branch references, text-only matches, missing or mismatched files, and unusually long lines. Up to 64 short excerpts can travel with a page. **Review the code before sharing the HTML.** Collapsing the panel leaves the excerpts in the file. Omit the flag to keep these excerpts out of the page.
 
 ### Compare a proposal
 
