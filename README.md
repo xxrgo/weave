@@ -17,6 +17,9 @@
   <a href="#guides">Guides</a>
 </p>
 
+> [!WARNING]
+> **Weave is in early development.** This public repository may lag behind ongoing work. Commands, skills and file formats may change between releases. Check the [release notes](https://github.com/xxrgo/weave/releases) before upgrading.
+
 ## Start with a small change
 
 Say you’re building a one-page site with Codex or Claude Code.
