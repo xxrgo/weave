@@ -26,7 +26,7 @@ The regular CLI verifies denial on a fresh checkout. For positive notebook scena
 
 The browser check defaults to Chromium. Append `--engine firefox` or `--engine webkit` to the `tools/check_view.py` command to run the same checks with those Playwright browsers installed.
 
-The packaging tool compares every selected skill with the executable's embedded guide before assembling the archive. It then verifies archive membership, bytes and checksums, extracts into a disposable directory and exercises the CLI. The optional browser flag uses the extracted binary for live and stateless views and the source test fixture for notebook scenarios. The generated archive is unsigned.
+The packaging tool compares every selected skill with the executable's embedded guide before assembling the archive. It then verifies archive membership, bytes and checksums, extracts into a disposable directory and exercises the CLI. The optional browser flag uses the extracted binary for live and stateless views and the source test fixture for notebook scenarios. The tool prints the path and SHA-256 of the unsigned ZIP in `dist/Builds/Windows/YYYY-MM-DD/`, using the local build date.
 
 For a bundle intended for other people, `--portable` rebuilds offline with path mapping for Rust and the native parser. This needs cached dependencies and MSVC support for `/experimental:deterministic` and `/pathmap`. Packaging stops if a checked checkout, Cargo home or home directory path remains in the executable. Review the files separately before distribution. Without `--portable`, the tool packages the existing local release and warns about detected build paths.
 

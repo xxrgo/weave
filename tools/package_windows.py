@@ -1,5 +1,6 @@
 """Build a local Windows bundle from an explicit allowlist and verify it after extraction."""
 import argparse
+from datetime import date
 import hashlib
 import io
 import json
@@ -197,6 +198,25 @@ def contains_local_path(binary):
     )
 
 
+def save_archive(data, version):
+    """Keep build candidates separate from handoffs. Check each parent before descending."""
+    folder = ROOT
+    for name in ("dist", "Builds", "Windows", date.today().isoformat()):
+        folder = folder / name
+        folder.mkdir(exist_ok=True)
+        if folder.is_symlink() or folder.resolve() != folder:
+            raise ValueError(f"Expected a regular local build directory at {folder}")
+    digest = hashlib.sha256(data).hexdigest()
+    target = folder / f"weave-{version}-windows-x86_64-{digest[:10]}.zip"
+    if target.exists():
+        if target.is_symlink() or target.read_bytes() != data:
+            raise ValueError("Existing archive differs, leaving it untouched")
+    else:
+        with target.open("xb") as output:
+            output.write(data)
+    return target, digest
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--browser", action="store_true", help="Also run the Playwright check on the extracted executable")
@@ -215,18 +235,7 @@ def main():
         print("The local binary contains build paths. Use --portable before sharing it.", file=sys.stderr)
     data = archive(files)
     verify(data, files, version, options.browser)
-    digest = hashlib.sha256(data).hexdigest()
-    dist = ROOT / "dist"
-    dist.mkdir(exist_ok=True)
-    if dist.resolve() != dist:
-        raise ValueError("Expected a regular local dist directory")
-    target = dist / f"weave-{version}-windows-x86_64-{digest[:10]}.zip"
-    if target.exists():
-        if target.is_symlink() or target.read_bytes() != data:
-            raise ValueError("Existing archive differs, leaving it untouched")
-    else:
-        with target.open("xb") as output:
-            output.write(data)
+    target, digest = save_archive(data, version)
     print(f"{target} ({len(files)} files)")
     print("SHA-256", digest)
 
