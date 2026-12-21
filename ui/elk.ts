@@ -65,7 +65,9 @@ export async function layoutAtlas(
   across: boolean
 ): Promise<AtlasGeometry> {
   const edges: ElkExtendedEdge[] = links.map((e) => ({ id: e.id, sources: [e.src], targets: [e.dst] }))
-  const layoutOptions = across ? { ...OPTIONS, 'elk.direction': 'RIGHT' } : OPTIONS
+  const layoutOptions = across
+    ? { ...OPTIONS, 'elk.direction': 'RIGHT' }
+    : { ...OPTIONS, 'elk.spacing.nodeNode': '14', 'elk.layered.spacing.nodeNodeBetweenLayers': '28' }
   const out = await elk().layout<ElkNode>({
     id: 'root',
     layoutOptions,

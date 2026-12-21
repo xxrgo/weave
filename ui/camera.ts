@@ -178,8 +178,8 @@ export class Camera {
   zoom(factor: number, at = { x: this.screen.width / 2, y: this.screen.height / 2 }, smooth = true) {
     this.paint(zoomAt(this.view, this.clamp(factor * this.view.k), at), smooth)
   }
-  center(point: Point, smooth = true) {
-    const k = this.view.k
+  center(point: Point, smooth = true, scale = this.view.k) {
+    const k = this.clamp(scale)
     this.paint(
       { k, auto: false, x: this.screen.width / 2 - point.x * k, y: this.screen.height / 2 - point.y * k },
       smooth

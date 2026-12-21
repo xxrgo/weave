@@ -430,7 +430,13 @@ export function load() {
         })),
     }))
   return out.length
-    ? { reports: out, challenges, design: obj(data).design, replay: txt(obj(data).replay_experiment, 256) }
+    ? {
+        reports: out,
+        challenges,
+        excerpts: arr(obj(data).excerpts).slice(0, 64),
+        design: obj(data).design,
+        replay: txt(obj(data).replay_experiment, 256),
+      }
     : { error: 'shape' }
 }
 export function kindInfo(k: string) {

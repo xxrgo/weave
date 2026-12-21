@@ -2,12 +2,12 @@
   <title id="title">Weave</title>
   <style>
     svg { color: #181411 }
-    .front { color: #087459 }
+    .rear { color: #c6b7ff }
+    .front { color: #A1E5C3 }
     @media (prefers-color-scheme: dark) {
       svg { color: #f3efec }
-      .front { color: #6bdcba }
     }
   </style>
-  <path fill="currentColor" d="M-19 -3C21.2 -3 13 78 39 78C46 78 51.1 72.2 55.6 63.6L65.9 85.1C59.2 92.8 50.6 98 39 98C-7 98 2.8 17 -19 17ZM73.8 21.6C81 7.9 90.3 -3 105 -3L105 17C95.5 17 90.4 32.5 84 49.9Z"/>
+  <path class="rear" fill="currentColor" d="M-19 -3C21.2 -3 13 78 39 78C46 78 51.1 72.2 55.6 63.6L65.9 85.1C59.2 92.8 50.6 98 39 98C-7 98 2.8 17 -19 17ZM73.8 21.6C81 7.9 90.3 -3 105 -3L105 17C95.5 17 90.4 32.5 84 49.9Z"/>
   <path class="front" fill="currentColor" d="M36 -3C79.2 -3 72 78 101 78C130 78 119.8 -3 162 -3L162 17C138.2 17 150 98 101 98C52 98 60.8 17 36 17Z"/>
 </svg>

@@ -272,7 +272,7 @@ function Explorer({
     if (index >= 0) setPage(Math.floor(index / size))
   }, [selected])
   return (
-    <nav className="pm-nav" aria-label="Project areas" data-open={expanded}>
+    <nav className="pm-nav" id="area-explorer" aria-label="Project areas" data-open={expanded}>
       <div className="pm-nav-head">
         <div className="pm-bar">
           <h3>Explorer</h3>
@@ -558,6 +558,16 @@ function Project({ atlas }: { atlas: Atlas }) {
   return (
     <>
       <header className="pm-head">
+        <button
+          className="area-toggle"
+          aria-label="Choose an area"
+          title="Choose an area"
+          aria-controls="area-explorer"
+          onClick={toggleNav}
+        >
+          <Icon name="left" />
+          <span>Areas</span>
+        </button>
         <svg className="brand" viewBox={wordmark.viewBox} role="img" aria-label="Weave">
           {wordmark.paths.map((path, i) => (
             <path key={i} {...path} />
@@ -569,15 +579,6 @@ function Project({ atlas }: { atlas: Atlas }) {
           {atlas.snapshot.slice(0, 9)}
         </code>
         <span className="spacer" />
-        <button
-          className="area-toggle"
-          aria-label="Choose an area"
-          title="Choose an area"
-          onClick={toggleNav}
-        >
-          <Icon name="left" />
-          <span>Areas</span>
-        </button>
         <button
           className="icon"
           title="Toggle inspector"

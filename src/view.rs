@@ -16,22 +16,54 @@ pub fn render(reports: &[(&str, &Report)]) -> Result<String> {
     with_challenges(reports, &[], None, ())
 }
 
+/// Optional display context, kept out of the versioned evidence report.
+#[derive(serde::Serialize)]
+pub(crate) struct Excerpt {
+    pub path: String,
+    pub digest: String,
+    pub snapshot: String,
+    pub language: &'static str,
+    pub start: u32,
+    pub lines: Vec<String>,
+}
+
+pub(crate) fn current(report: &Report, excerpts: &[Excerpt]) -> Result<String> {
+    let reports = [("Current checkout", report)];
+    if excerpts.is_empty() {
+        return render(&reports);
+    }
+    bundle(&reports, &[], None, (), excerpts)
+}
+
 pub fn with_challenges(
     reports: &[(&str, &Report)],
     challenges: &[crate::model::Challenge],
     replay_experiment: Option<&str>,
     design: impl serde::Serialize,
 ) -> Result<String> {
+    bundle(reports, challenges, replay_experiment, design, &[])
+}
+
+fn bundle(
+    reports: &[(&str, &Report)],
+    challenges: &[crate::model::Challenge],
+    replay_experiment: Option<&str>,
+    design: impl serde::Serialize,
+    excerpts: &[Excerpt],
+) -> Result<String> {
     let reports = reports
         .iter()
         .map(|(label, report)| json!({"label":label,"report":report}))
         .collect::<Vec<_>>();
-    let data = json!({
+    let mut data = json!({
         "reports": reports,
         "challenges": challenges,
         "replay_experiment": replay_experiment,
         "design": design,
     });
+    if !excerpts.is_empty() {
+        data["excerpts"] = serde_json::to_value(excerpts)?;
+    }
     embed(TEMPLATE, &data)
 }
 

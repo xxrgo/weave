@@ -3,6 +3,7 @@ import {
   type Child,
   $,
   h,
+  s,
   icon,
   btn,
   keyButton,
@@ -86,6 +87,66 @@ export function mountReport(DATA: ReportBundle) {
     return value.split(/(?<=[_.\/-])/).map((part, i) => [i ? h('wbr') : null, part])
   }
   const rep = () => DATA.reports[S.r].report
+  // Source is optional and never loaded from a path in the page.
+  let showLines: boolean | undefined
+  function sourceText(line: string, language: string) {
+    if (language !== 'rust') return line
+    return line
+      .split(/(\b(?:true|false|if|return|let|fn)\b|!=|==)/g)
+      .map((token, i) =>
+        i % 2
+          ? h('span', { class: /^(true|false|!=|==)$/.test(token) ? 'literal' : 'keyword' }, token)
+          : token
+      )
+  }
+  function sourceLines(e: Evidence) {
+    if (e.branch || e.revision || !e.line || !e.digest || !rep().snapshot || e.basis !== 'syntax')
+      return null
+    const active = e.line
+    for (const entry of DATA.excerpts) {
+      const { start, lines, snapshot, path, digest, language } = obj(entry)
+      if (
+        snapshot !== rep().snapshot ||
+        path !== e.path ||
+        digest !== e.digest ||
+        typeof start !== 'number' ||
+        !Number.isSafeInteger(start) ||
+        start < 1 ||
+        !Array.isArray(lines) ||
+        lines.length > 7 ||
+        start > active ||
+        active >= start + lines.length ||
+        !lines.every((v) => typeof v === 'string' && v.length <= 320)
+      )
+        continue
+      const indent = Math.min(...lines.map((s: string) => s.search(/\S/)).filter((i) => i >= 0))
+      const label = 'L' + start + '–' + (start + lines.length - 1)
+      const body = h(
+        'div',
+        { class: 'source-body', 'data-lines': label },
+        lines.map((s: string, i) => {
+          const n = start + i
+          return h(
+            'div',
+            { class: 'source-line', 'data-active': n === active ? 'yes' : undefined },
+            h('span', { class: 'lineno', 'aria-hidden': 'true' }, n),
+            h('code', null, sourceText(s.slice(indent), txt(language, 32).toLowerCase()))
+          )
+        })
+      )
+      const fold = disclose(
+        ['Source', spacer(), h('span', { class: 'mono' }, label)],
+        body,
+        showLines ?? !narrow.matches
+      )
+      fold.className = 'source-peek'
+      fold.addEventListener('toggle', () => {
+        if (fold.isConnected) showLines = fold.open
+      })
+      return fold
+    }
+    return null
+  }
   const finding = () => rep().findings[S.f]
   const ownsSource = () => S.goal < 0 && !S.extra
   const current = () =>
@@ -230,6 +291,9 @@ export function mountReport(DATA: ReportBundle) {
       h(
         'div',
         { class: 'line scope' },
+        keyButton('toggle-left', 'Toggle explorer', () => togglePanel('left'), 'left', {
+          'aria-controls': 'explorer',
+        }),
         logo(),
         h('span', { class: 'slash' }, '/'),
         h(
@@ -257,9 +321,6 @@ export function mountReport(DATA: ReportBundle) {
       h(
         'div',
         { class: 'line utilities' },
-        keyButton('toggle-left', 'Toggle explorer', () => togglePanel('left'), 'left', {
-          'aria-controls': 'explorer',
-        }),
         keyButton('toggle-right', 'Toggle inspector', () => togglePanel('right'), 'right', {
           'aria-controls': 'inspector',
         }),
@@ -462,8 +523,19 @@ export function mountReport(DATA: ReportBundle) {
             role(e) + ' · ' + (e.symbol ? e.symbol + ' · ' : '') + loc(e),
             () => select(i, 'ol-' + i),
             [
+              s(
+                'svg',
+                { class: 'tree-branch', 'aria-hidden': 'true', focusable: 'false' },
+                s('path', { d: 'M.5 0V7C.5 12 3 14.5 8 14.5H13' }),
+                s('line', { x1: 0.5, y1: 7, x2: 0.5, y2: '100%' })
+              ),
               icon(glyph(e), 14, 'tone'),
-              h('span', { class: 'ell' }, e.symbol || role(e)),
+              h(
+                'span',
+                { class: 'leaf-name' },
+                h('span', { class: 'leaf-role' }, role(e)),
+                breakName(e.symbol || role(e))
+              ),
               h('span', { class: 'count' }, e.line ? 'L' + e.line : '—'),
             ],
             'leaf',
@@ -828,6 +900,7 @@ export function mountReport(DATA: ReportBundle) {
       e.text && f.kind !== 'text' && !f.knowledge && !f.shared
         ? h('p', { class: 'small' }, 'Only the location is confirmed. A binding has not been verified.')
         : null,
+      sourceLines(e),
       near.length
         ? h(
             'div',
@@ -866,9 +939,21 @@ export function mountReport(DATA: ReportBundle) {
       next = pos + name.length
       if (/\w/.test(value[pos - 1] || '') || /\w/.test(value[next] || '')) continue
       const i = names.get(name)!
+      // Keep punctuation attached when a long identifier wraps within a button.
+      const suffix = /^[.,;:?!]+(?=\s|$)/.exec(value.slice(next))?.[0] ?? ''
+      next += suffix.length
       out.append(
         value.slice(start, pos),
-        btn(null, name + ' · ' + loc(f.evidence[i]), () => select(i), name, '')
+        btn(
+          null,
+          name + ' · ' + loc(f.evidence[i]),
+          () => select(i),
+          [h('span', null, breakName(name)), suffix],
+          '',
+          {
+            'data-color': category(f.evidence[i]),
+          }
+        )
       )
       start = next
     }
@@ -914,11 +999,7 @@ export function mountReport(DATA: ReportBundle) {
       props,
       h('h3', null, title(f), f.standing && f.kind !== 'probe' ? h('small', null, cap(f.standing)) : null),
       f.summary ? prose(f.summary, f) : null,
-      rep().scan?.evidence.length
-        ? experimentPanel(rep())
-        : rep().scan && !['lookup', 'file'].includes(f.kind)
-          ? piece('guarantee', 'aim', 'Whole operation', rep().scan?.check)
-          : null,
+      rep().scan?.evidence.length ? experimentPanel(rep()) : null,
       piece('risk', 'guard', 'Constraint', f.objection),
       piece(
         'alternative',
@@ -931,6 +1012,9 @@ export function mountReport(DATA: ReportBundle) {
         f.alternative
       ),
       piece('check', 'test', 'Check', f.kind === 'shared' && f.shared ? null : f.check),
+      rep().scan && !rep().scan?.evidence.length && !['lookup', 'file'].includes(f.kind)
+        ? piece('guarantee', 'aim', 'Whole operation', rep().scan?.check)
+        : null,
       f.affected.length ? h('h4', { class: 'line' }, icon('aim', 14), 'Independent checks') : null,
       f.affected.map((a) =>
         disclose(
@@ -2502,6 +2586,9 @@ export function mountReport(DATA: ReportBundle) {
   drawer.addEventListener('change', () => togglePanel('left', !drawer.matches))
   narrow.addEventListener('change', () => {
     app.classList.remove('expanded')
+    showLines = undefined
+    const fold = document.querySelector<HTMLDetailsElement>('.source-peek')
+    if (fold) fold.open = !narrow.matches
     refreshPanels()
   })
   window.addEventListener('hashchange', () => {

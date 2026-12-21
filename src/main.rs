@@ -50,6 +50,9 @@ struct Cli {
     /// Serve the Workbench on a private loopback URL until Ctrl+C.
     #[arg(long, global = true, conflicts_with = "json")]
     serve: bool,
+    /// Embed short source excerpts in a scan or ask Workbench page. Keep the page private.
+    #[arg(long, global = true)]
+    include_source: bool,
     /// Preferred loopback port. Uses a free port by default or on collision.
     #[arg(long, global = true, requires = "serve")]
     port: Option<u16>,
@@ -804,6 +807,15 @@ struct Resident {
 }
 
 fn investigate_again(root: &Path, ask: &Ask, previous: &mut Option<Resident>) -> Result<Report> {
+    investigate_with_context(root, ask, previous, None)
+}
+
+fn investigate_with_context(
+    root: &Path,
+    ask: &Ask,
+    previous: &mut Option<Resident>,
+    excerpts: Option<&mut Vec<view::Excerpt>>,
+) -> Result<Report> {
     validate(ask)?;
     let direct = model::SerialTiming::supplied(ask.serial_ms.as_deref(), ask.split_ms.as_deref())
         .map_err(anyhow::Error::msg)?;
@@ -974,6 +986,9 @@ fn investigate_again(root: &Path, ask: &Ask, previous: &mut Option<Resident>) ->
         } else if let Some(question) = query::remaining::timed(&snapshot, &task, &report) {
             report.investigation = Some(question);
         }
+    }
+    if valid && let Some(out) = excerpts {
+        capture_excerpts(&snapshot, &report, out);
     }
     if valid
         && prepared.is_some()
@@ -1738,6 +1753,12 @@ fn emit(out: &mut impl Write, value: &impl Serialize) -> Result<()> {
 
 fn run(cli: Cli) -> Result<()> {
     ensure!(
+        !cli.include_source
+            || ((cli.serve || cli.html)
+                && matches!(cli.command, Command::Scan(_) | Command::Ask(_))),
+        "--include-source requires scan or ask with --serve or --html"
+    );
+    ensure!(
         !(cli.html || cli.serve)
             || matches!(
                 cli.command,
@@ -1800,21 +1821,30 @@ fn run(cli: Cli) -> Result<()> {
                 Command::Scan(s) => s.into(),
                 _ => unreachable!(),
             };
-            if cli.serve {
+            if cli.serve || cli.html {
                 validate(&ask)?;
                 let mut previous = None;
-                return view::serve(cli.port.unwrap_or_default(), cli.once, || {
-                    let report = investigate_again(&root, &ask, &mut previous)?;
-                    view::render(&[("Current checkout", &report)])
-                });
-            }
-            let report = investigate(&root, &ask)?;
-            if cli.html {
-                out.write_all(view::render(&[("Current checkout", &report)])?.as_bytes())?;
-            } else if cli.json {
-                emit(&mut out, &report)?;
+                let mut page = || {
+                    let mut excerpts = Vec::new();
+                    let report = investigate_with_context(
+                        &root,
+                        &ask,
+                        &mut previous,
+                        cli.include_source.then_some(&mut excerpts),
+                    )?;
+                    view::current(&report, &excerpts)
+                };
+                if cli.serve {
+                    return view::serve(cli.port.unwrap_or_default(), cli.once, page);
+                }
+                out.write_all(page()?.as_bytes())?;
             } else {
-                print_report(&mut out, &report)?;
+                let report = investigate(&root, &ask)?;
+                if cli.json {
+                    emit(&mut out, &report)?;
+                } else {
+                    print_report(&mut out, &report)?;
+                }
             }
         }
         Command::WhatIf(request) => {
@@ -2378,6 +2408,74 @@ fn run(cli: Cli) -> Result<()> {
     }
     out.flush()?;
     Ok(())
+}
+
+// Use only the immutable documents admitted by this query. In particular,
+// never reopen a path supplied by evidence, a branch or an earlier record.
+fn capture_excerpts(snapshot: &snapshot::Snapshot, report: &Report, out: &mut Vec<view::Excerpt>) {
+    if report.snapshot != snapshot.id {
+        return;
+    }
+    for (finding, e) in report
+        .findings
+        .iter()
+        .flat_map(|finding| finding.evidence.iter().map(move |e| (finding, e)))
+    {
+        if out.len() >= 64 {
+            break;
+        }
+        if e.line == 0 || e.revision.is_some() || e.branch.is_some() || e.basis != "syntax" {
+            continue;
+        }
+        let Ok(index) = snapshot.files.binary_search_by(|d| d.path.cmp(&e.path)) else {
+            continue;
+        };
+        let doc = &snapshot.files[index];
+        if doc.entry.digest != e.digest
+            || out.iter().any(|item| {
+                item.path == e.path
+                    && e.line >= item.start
+                    && (e.line - item.start) < item.lines.len() as u32
+            })
+        {
+            continue;
+        }
+        // Start at the closest cited guard when it fits in the local window.
+        // Avoid pulling in the previous function or unrelated documentation.
+        let start = finding
+            .evidence
+            .iter()
+            .filter(|other| {
+                other.role == "guard"
+                    && other.symbol == e.symbol
+                    && other.path == e.path
+                    && other.digest == e.digest
+                    && other.revision.is_none()
+                    && other.branch.is_none()
+                    && other.line > 0
+                    && other.line < e.line
+                    && e.line - other.line <= 3
+            })
+            .map(|other| other.line)
+            .max()
+            .unwrap_or_else(|| e.line.saturating_sub(1).max(1));
+        let text = doc.range(start, e.line.saturating_add(2));
+        if text.len() > 2048 {
+            continue;
+        }
+        let lines: Vec<_> = text.lines().collect();
+        if lines.len() <= (e.line - start) as usize || lines.iter().any(|line| line.len() > 320) {
+            continue;
+        }
+        out.push(view::Excerpt {
+            path: e.path.clone(),
+            digest: e.digest.clone(),
+            snapshot: snapshot.id.clone(),
+            language: doc.language_name(),
+            start,
+            lines: lines.into_iter().map(String::from).collect(),
+        });
+    }
 }
 
 fn main() -> ExitCode {

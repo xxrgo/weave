@@ -82,6 +82,8 @@ Open the printed loopback URL. In this example, select the guard in `book_shippi
 
 Reload an ordinary task view to query the current checkout again. The page flags a changed snapshot or a missing linked finding. Press **Ctrl+C** to stop. `--once` stops after the first successful page request. A busy `--port` falls back to an available port.
 
+In the current source build, add `--include-source` to `scan` or `ask` with `--html` or `--serve` to inspect the selected line in context. Expand **Source** in the Inspector on small screens. The Workbench uses the same in-memory snapshot as the report. It skips branch references, text-only matches, missing or mismatched files, and unusually long lines. Up to 64 short excerpts can travel with a page. **Review the code before sharing the HTML.** Collapsing the panel leaves the excerpts in the file. Omit the flag to keep these excerpts out of the page.
+
 ### Compare a proposal
 
 `what-if` reads one complete replacement from stdin or `--with FILE`. Repeat `--replace PATH --with FILE` for several eligible sources. Weave evaluates all replacements together in memory, leaving source, index and records untouched. The comparison cannot predict runtime behavior. Switch between **Current checkout** and **Proposed replacement** to follow the same saved decision. Select its premise to see why it was made. A changed premise can reopen the question even while the evidence for a guarantee remains unchanged.

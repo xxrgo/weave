@@ -73,7 +73,7 @@ export function graphLayout(f: Finding, compact: boolean, S: Selection) {
     row = compact ? (multi ? 84 : 66) : multi ? 98 : 78
   const step = w + gap,
     width = w * 2 + gap,
-    space = compact ? 44 : 68
+    space = compact ? 35 : 60
   let bottom = 0
   const claimed = new Set(entryPath(f).map((x) => x.i))
   function add(node: Caption, col: number, y: number, height = row, size = w): Card {
@@ -125,7 +125,7 @@ export function graphLayout(f: Finding, compact: boolean, S: Selection) {
     if (!items.length) return
     const y = bottom + (bottom ? (compact ? 33 : 52) : 0)
     groups.push({ label, y })
-    if (compact && items.every((i) => f.evidence[i].role === 'assertion')) {
+    if (items.every((i) => f.evidence[i].role === 'assertion')) {
       items.forEach((i, j) => {
         const e = f.evidence[i]
         claimed.add(i)
@@ -141,8 +141,8 @@ export function graphLayout(f: Finding, compact: boolean, S: Selection) {
             short: true,
           },
           0.5,
-          y + 16 + j * 39,
-          34,
+          y + (compact ? 16 : 25) + j * (compact ? 56 : 65),
+          compact ? 51 : 57,
           width
         )
       })

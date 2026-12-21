@@ -240,7 +240,7 @@ kbd {
   flex: none;
   width: 82px;
   height: 22px;
-  fill: currentColor;
+  fill: var(--fg);
   fill-rule: evenodd;
 }
 .scope {
@@ -512,7 +512,7 @@ kbd {
   min-width: 0;
 }
 .file-title {
-  padding: 0 var(--pad) 0 22px;
+  padding: 0 var(--pad) 0 10px;
   font-size: 12.5px;
   height: 29px;
   gap: 6px;
@@ -525,20 +525,31 @@ kbd {
   color: var(--muted);
 }
 .tree .leaf {
+  --trunk-x: 35px;
   position: relative;
-  padding: 4px 15px 4px 43px;
+  padding: 4px 15px 4px calc(var(--trunk-x) + 18px);
   font: 12px/19px var(--mono);
   gap: 7px;
   height: 28px;
 }
-.leaf::before {
-  content: '';
+/* Composite the entire junction once. Translucent strokes would add
+   their opacities where the curve leaves the vertical guide. */
+.leaf .tree-branch {
   position: absolute;
   top: 0;
-  left: 28px;
-  bottom: 0;
-  width: 1px;
-  background: var(--line);
+  left: var(--trunk-x);
+  width: 13px;
+  height: 100%;
+  overflow: hidden;
+  fill: none;
+  stroke: var(--fg);
+  stroke-width: 1;
+  stroke-linecap: square;
+  opacity: 0.12;
+  pointer-events: none;
+}
+.leaf:last-child .tree-branch line {
+  display: none;
 }
 .leaf .count {
   font: 11px var(--mono);
@@ -1131,14 +1142,7 @@ dialog button.result {
     display: none;
   }
   .tree .leaf {
-    padding-left: 34px;
     padding-right: 11px;
-  }
-  .leaf::before {
-    left: 24px;
-  }
-  .file-title {
-    padding-left: 18px;
   }
   .secondary {
     display: none;
@@ -1719,5 +1723,375 @@ dialog[open] {
   .resizing * {
     cursor: col-resize;
     user-select: none;
+  }
+}
+
+/* Evidence index */
+.tree .leaf {
+  align-items: flex-start;
+  height: auto;
+  padding-block: 6px;
+  text-align: left;
+}
+.leaf .leaf-name {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 17px;
+}
+@media (max-width: 720px) {
+  .leaf .leaf-name {
+    line-height: 18px;
+  }
+}
+.leaf-role {
+  display: block;
+  font: 500 11px/16px var(--sans);
+  color: var(--tone);
+  margin-bottom: 1px;
+}
+.leaf .count {
+  line-height: 16px;
+}
+.leaf > .ico {
+  margin-top: 1px;
+}
+/* The row tint sits under the branches. Keyboard focus stays on the
+   location, clear of the tree and the symbol's wrapping area. */
+.tree button.leaf:is([aria-pressed='true'], :hover, :focus-visible) {
+  isolation: isolate;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+.tree .leaf:is([aria-pressed='true'], :hover, :focus-visible)::after {
+  content: '';
+  position: absolute;
+  inset: 1px 6px;
+  z-index: -1;
+  border-radius: 7px;
+  background: var(--hover);
+  pointer-events: none;
+}
+.tree .leaf[aria-pressed='true']::after {
+  background: var(--selected);
+}
+.tree .leaf[aria-pressed='true'] .count {
+  color: var(--tone);
+  font-weight: 600;
+}
+.tree .leaf:focus-visible .count {
+  color: var(--pick-fg);
+  background: var(--pick);
+  box-shadow: 0 0 0 2px var(--pick);
+  padding-left: 0;
+  border-radius: 1px;
+}
+@media (forced-colors: active) {
+  .leaf .tree-branch {
+    stroke: GrayText;
+    opacity: 1;
+  }
+  .tree .leaf[aria-pressed='true']::after {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+  .tree .leaf:focus-visible::after {
+    outline: 2px dashed ButtonText;
+    outline-offset: -3px;
+  }
+}
+
+#reading .origin h3 {
+  font-size: 16px;
+}
+#reading .report h4 {
+  font-weight: 600;
+  font-size: 13px;
+}
+.report h3 small {
+  color: var(--test);
+}
+/* Diagram */
+.diagram .node {
+  border-radius: 7px;
+  border-color: color-mix(in srgb, var(--tone) 34%, var(--rim));
+}
+.diagram .node[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--tone) 12%, var(--node));
+  border-color: var(--tone);
+}
+.diagram .node[data-role='guard'] {
+  background: var(--node);
+}
+.diagram .node[data-role='guard'] .symbol::before {
+  content: 'in ';
+  color: var(--muted);
+  font-weight: 400;
+}
+.diagram .node[data-role='candidate_definition'] {
+  background: color-mix(in srgb, var(--accent) 8%, var(--node));
+  border-color: var(--accent);
+}
+.diagram .node.short-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  align-content: center;
+  gap: 2px 10px;
+  padding: 3px 12px;
+}
+.diagram .short-row .type span {
+  display: block;
+}
+.diagram .short-row .sub {
+  grid-area: 1/2;
+  align-self: center;
+}
+.diagram .short-row .symbol {
+  grid-area: 2/1/3/-1;
+  font-size: 13px;
+  white-space: normal;
+  min-width: 0;
+  text-wrap: pretty;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.diagram .compact .short-row {
+  grid-template-columns: 1fr auto;
+  gap: 0 5px;
+  padding: 2px 8px;
+}
+
+.diagram .compact .short-row .symbol {
+  grid-area: 1/1/3/3;
+  font-size: 12.5px;
+  line-height: 1.2;
+
+  text-indent: 0;
+  padding-top: 14px;
+}
+.diagram .compact .short-row .type {
+  grid-area: 1/1;
+  align-self: start;
+  margin-top: 0;
+}
+.diagram .compact .short-row .sub {
+  align-self: start;
+}
+.diagram .connection:not(.hot, .restricted) {
+  color: color-mix(in srgb, var(--wire) 70%, var(--fg));
+}
+.diagram .node.dim {
+  opacity: 0.54;
+}
+.map-canvas:not(.local-graph) .map-node {
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.map-canvas:not(.local-graph) .map-node > strong,
+.map-canvas:not(.local-graph) .map-info {
+  margin-left: 0;
+  max-width: 100%;
+}
+.map-canvas:not(.local-graph) .map-node > strong {
+  font-size: 15px;
+  font-weight: 590;
+}
+.map-canvas:not(.local-graph) .map-kind {
+  gap: 4px;
+  font-size: 12px;
+}
+.map-canvas:not(.local-graph) .map-tally {
+  font-size: 11px;
+}
+
+.leaf .leaf-name {
+  flex: 1;
+}
+.leaf .count {
+  position: absolute;
+  right: 14px;
+  top: 7px;
+}
+.leaf-role {
+  margin-right: 38px;
+}
+
+#reading .prose button {
+  color: var(--tone);
+  text-decoration: none;
+}
+#reading .prose button > span {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--tone) 42%, transparent);
+}
+#reading .prose button:hover > span {
+  text-decoration-color: currentColor;
+}
+#reading .report h4.check svg {
+  color: var(--test);
+}
+#reading .origin .nearby button {
+  background: color-mix(in srgb, var(--tone) 6%, var(--panel));
+  border: 1px solid var(--line);
+  padding-inline: 9px;
+}
+#reading .origin .nearby {
+  margin-inline: 0;
+}
+#reading .origin .nearby button:hover {
+  border-color: var(--tone);
+}
+
+.map-canvas:not(.local-graph) .map-prefix {
+  font: 500 11.7px/1.25 var(--sans);
+}
+.map-canvas:not(.local-graph) .map-tally {
+  flex: none;
+}
+.map-canvas:not(.local-graph) .map-node {
+  border-color: color-mix(in srgb, var(--tone) 44%, var(--rim));
+}
+.map-canvas:not(.local-graph) .map-node:is([aria-pressed='true'], :hover, :focus-visible, .connected) {
+  border-color: var(--tone);
+}
+.map-canvas:not(.local-graph) .map-node[data-color='test'] {
+  background: color-mix(in srgb, var(--test) 8%, var(--node));
+}
+.pm-main .stats dd {
+  font-weight: 530;
+  letter-spacing: -0.04em;
+}
+.pm-main .stats dl > div:last-child dd {
+  color: var(--test);
+}
+.pm-main .stats dl > div:nth-child(3) dd {
+  color: var(--call);
+}
+@media (min-width: 360px) and (max-width: 760px) {
+  .pm-stage .map-canvas .sketch {
+    display: block;
+    top: 6px;
+    right: 8px;
+    bottom: auto;
+    width: min(84px, calc(100vw - 296px));
+    height: 36px;
+    padding: 2px;
+    fill: var(--muted);
+  }
+  .pm-stage .pm-layer-strip {
+    max-width: calc(100vw - min(84px, calc(100vw - 296px)) - 22px);
+  }
+  .pm-stage .map-canvas .sketch .lens {
+    stroke: var(--accent);
+    stroke-width: 1.5px;
+  }
+}
+.source-peek {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--fg2);
+}
+.source-peek summary {
+  min-height: 25px;
+  font-weight: 500;
+}
+.source-peek summary .mono {
+  font-size: 11px;
+  color: var(--muted);
+}
+.source-body {
+  padding: 5px 0;
+  background: var(--bar);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font: 12px/1.55 var(--mono);
+}
+.source-line {
+  display: grid;
+  grid-template-columns: 3.8ch minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  padding: 1px 9px 1px 4px;
+  border-left: 2px solid transparent;
+}
+.source-line .lineno {
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+  font-size: 11px;
+}
+.source-line code {
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: inherit;
+  padding-left: 1.5ch;
+  text-indent: -1.5ch;
+}
+.source-line .literal {
+  color: var(--accent);
+  font-weight: 600;
+}
+.source-line .keyword {
+  color: var(--test);
+}
+.source-line[data-active] {
+  border-color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 10%, var(--bar));
+  color: var(--fg);
+}
+.source-line[data-active] .lineno {
+  color: var(--tone);
+}
+@media (max-width: 720px) {
+  #reading .origin:has(.source-peek) .at {
+    grid-area: 2 / 1 / 3 / -1;
+    margin-right: 68px;
+    align-self: center;
+  }
+  .source-peek {
+    display: contents;
+  }
+  .source-peek summary {
+    grid-area: 2 / 1 / 3 / -1;
+    min-height: 32px;
+    padding-inline: 3px;
+    justify-self: end;
+    align-self: center;
+    color: var(--fg);
+    font-size: 12px;
+  }
+  .source-peek summary .mono,
+  .source-peek summary .spacer {
+    display: none;
+  }
+  .source-peek::details-content {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .source-body {
+    grid-column: 1/-1;
+    margin-top: 3px;
+  }
+  .source-body::after {
+    content: attr(data-lines);
+    display: block;
+    margin: 3px 9px 0;
+    text-align: right;
+    color: var(--muted);
+    font-size: 10px;
+  }
+}
+@media (max-width: 350px) {
+  #reading .origin:has(.source-peek) .at {
+    gap: 0;
+  }
+  #reading .origin:has(.source-peek) .at .mono {
+    font-size: 11.5px;
   }
 }

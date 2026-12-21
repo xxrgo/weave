@@ -29,11 +29,11 @@ function text(edge: Edge) {
 
 // Display the shortest distinguishing suffix. Keep the complete path in
 // the title, the inspector, search index and accessible name.
-function cardTitle(node: Group, nodes: Group[]) {
+function cardTitle(node: Group, nodes: Group[], overview: boolean) {
   if (node.kind !== 'Path') return node.title
   const path = node.title.replace(/\/$/, '')
   const parts = path.split('/')
-  let start = Math.max(0, parts.length - 2)
+  let start = Math.max(0, parts.length - (overview ? 1 : 2))
   while (
     start > 0 &&
     nodes.some((n) => n !== node && n.title.replace(/\/$/, '').endsWith('/' + parts.slice(start).join('/')))
@@ -45,15 +45,18 @@ function cardTitle(node: Group, nodes: Group[]) {
 function geometry(graph: Projection) {
   const { nodes, edges, center } = graph
   const sizes = nodes.map((node) => {
-    const width = 56 + cardTitle(node, nodes).length * 7.3
-    const floor = node.areas.length > 1 ? 180 : node.files > 999 ? 162 : 142
+    const heading = cardTitle(node, nodes, !center)
+    const width = 56 + heading.length * 7.3
+    // Keep the directory and file count on the first line, the distinct name below.
+    const directory = node.kind === 'Path' ? node.title.length - heading.length : 0
+    const floor = node.areas.length > 1 ? 150 : node.files > 999 || directory > 4 ? 140 : 108
     const w = node.source
       ? Math.min(262, Math.max(155, width))
       : center
         ? node.key === center
           ? 185
           : 164
-        : Math.min(220, Math.max(floor, width))
+        : Math.min(220, Math.max(floor, width - 30))
     return { key: node.key, w, h: node.source ? 69 : node.areas.length > 1 ? 64 : 53 }
   })
   // This first frame is also the offline fallback if browser policy disables
@@ -132,7 +135,7 @@ function Sketch({
         const m = e.currentTarget.getScreenCTM()
         if (!m) return
         const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse())
-        go(p.x, p.y)
+        go(Math.min(width, Math.max(0, p.x)), Math.min(height, Math.max(0, p.y)))
       }}
     >
       {nodes.nodes.map(({ key, box }) => (
@@ -207,10 +210,9 @@ export function SystemGraph({ graph, layoutGraph = graph, selected, pick, open, 
         height = viewport.clientHeight
       if (width && height) {
         setAspect(Math.round((width / height) * 5) / 5 || 0.2)
-        const padding = centered ? 24 : 38
-        controller.resize(drawing, { width, height }, first, undefined, padding)
+        controller.resize(drawing, { width, height }, first, undefined, 24)
         if (first && !loading) {
-          const floor = width <= 520 ? 0.94 : 0.76
+          const floor = width <= 520 ? 0.94 : centered ? 0.76 : 0.7
           if (controller.state.k < floor) {
             const byDegree = new Map(layoutGraph.nodes.map((n) => [n.key, 0]))
             for (const edge of layoutGraph.edges) {
@@ -282,6 +284,21 @@ export function SystemGraph({ graph, layoutGraph = graph, selected, pick, open, 
     h: position.screen.height / position.view.k,
   }
   const classes = 'map-canvas' + (centered ? ' local-graph' : '')
+  const tinyFit =
+    !centered && position && position.screen.width <= 520 && position.view.auto && position.view.k < 0.7
+  function readCard(b: Box) {
+    if (!position || !tinyFit) return
+    const aim = (at: number, size: number, world: number) =>
+      world <= size ? world / 2 : Math.min(world - size / 2, Math.max(size / 2, at))
+    camera.current?.center(
+      {
+        x: aim(b.x + b.w / 2, position.screen.width, drawing.width),
+        y: aim(b.y + b.h / 2, position.screen.height, drawing.height),
+      },
+      true,
+      1
+    )
+  }
   // Grow a one-hop diagram with its busiest rank. Leave room for path
   // details below it and keep explicit Fit available on small screens.
   const height = centered ? 'clamp(230px,' + Math.ceil(drawing.height * 0.94 + 98) + 'px,56vh)' : undefined
@@ -388,6 +405,11 @@ export function SystemGraph({ graph, layoutGraph = graph, selected, pick, open, 
                       : node.kind === 'Outside view'
                         ? 'neutral'
                         : 'type'
+            const heading = cardTitle(node, graph.nodes, !centered)
+            const prefix =
+              !centered && type === 'Path' && node.title.endsWith(heading)
+                ? node.title.slice(0, -heading.length)
+                : ''
             const classes = [
               'map-node',
               peer ? 'pm-peer' : '',
@@ -412,10 +434,15 @@ export function SystemGraph({ graph, layoutGraph = graph, selected, pick, open, 
                 }}
                 onPointerLeave={() => setHover(undefined)}
                 onFocus={(e) => {
-                  if (e.target.matches(':focus-visible')) camera.current?.reveal(b)
+                  if (e.target.matches(':focus-visible')) {
+                    camera.current?.reveal(b)
+                    setHover(node)
+                  }
                 }}
+                onBlur={() => setHover(undefined)}
                 onClick={() => {
                   setHover(undefined)
+                  readCard(b)
                   pick(node)
                 }}
                 onDoubleClick={() => {
@@ -427,7 +454,7 @@ export function SystemGraph({ graph, layoutGraph = graph, selected, pick, open, 
                     name={node.source ? 'code' : group ? 'stack' : node.kind === 'Path' ? 'folder' : 'box'}
                     size={14}
                   />
-                  {type}
+                  {prefix ? <span className="map-prefix ell">{prefix}</span> : type}
                   {group ? (
                     <Icon name="arrow" size={12} />
                   ) : (
@@ -439,7 +466,7 @@ export function SystemGraph({ graph, layoutGraph = graph, selected, pick, open, 
                     )
                   )}
                 </span>
-                <strong>{cardTitle(node, graph.nodes)}</strong>
+                <strong>{heading}</strong>
                 {node.source && (
                   <span className="map-info">{node.source.at.split('#')[0].split('/').pop()}</span>
                 )}
@@ -466,7 +493,9 @@ export function SystemGraph({ graph, layoutGraph = graph, selected, pick, open, 
       )}
       <div className="map-caption" aria-live="polite">
         {failed && <span>Grid view · layout worker unavailable</span>}
-        {overLink && !centered ? (
+        {tinyFit ? (
+          <span>Select a card to zoom in</span>
+        ) : overLink && !centered ? (
           [
             endpoints(graph.nodes, overLink.src)?.title,
             ' → ',

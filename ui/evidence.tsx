@@ -115,6 +115,10 @@ function Diagram({ finding, layout, focus, compact, camera, onNode, onEdge }: Di
             title={link.info}
             data-key={'edge-' + i}
             onClick={() => onEdge(link)}
+            onFocus={(e) => {
+              if (e.target.matches(':focus-visible')) setWire(link)
+            }}
+            onBlur={() => setWire(undefined)}
             onPointerEnter={() => setWire(link)}
             onPointerLeave={() => setWire(undefined)}
           >
@@ -148,6 +152,7 @@ function Diagram({ finding, layout, focus, compact, camera, onNode, onEdge }: Di
             title={label}
             aria-label={label}
             data-part={n.part}
+            data-role={ev?.symbol ? ev.role : undefined}
             data-color={n.tone}
             data-text={n.text || undefined}
             data-revision={n.ref || undefined}
@@ -157,8 +162,12 @@ function Diagram({ finding, layout, focus, compact, camera, onNode, onEdge }: Di
             }}
             onPointerLeave={() => setHover(undefined)}
             onFocus={(e) => {
-              if (e.target.matches(':focus-visible')) camera.reveal(n)
+              if (e.target.matches(':focus-visible')) {
+                camera.reveal(n)
+                setHover(n)
+              }
             }}
+            onBlur={() => setHover(undefined)}
             onClick={() => onNode(n)}
             style={{ top: n.y, left: n.x, width: n.w, height: n.h }}
           >
@@ -173,7 +182,16 @@ function Diagram({ finding, layout, focus, compact, camera, onNode, onEdge }: Di
               </span>
               {(n.ref || n.tag) && <span className="ref ell">{n.ref || n.tag}</span>}
             </span>
-            <span className={'lines ' + (n.mono ? 'symbol' : 'phrase')}>{n.name}</span>
+            <span className={'lines ' + (n.mono ? 'symbol' : 'phrase')}>
+              {n.short
+                ? n.name.split(/(?<=[_.\/-])/).map((part, i) => (
+                    <span key={i}>
+                      {i > 0 && <wbr />}
+                      {part}
+                    </span>
+                  ))
+                : n.name}
+            </span>
             {n.desc && <span className="sub">{n.desc}</span>}
           </button>
         )

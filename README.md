@@ -1,74 +1,79 @@
 <h1 align="center">
-  <img src="docs/assets/weave.svg" alt="Weave" width="320">
+  <img src="docs/assets/weave.svg" alt="Weave" width="360">
 </h1>
 
 <p align="center">
-  <strong>See what a change could break.</strong><br>
-  A local CLI that traces callers, finds reusable code, and suggests tests.
+  <strong>What else could this change break?</strong><br>
+  Seven skills for your coding agent and a local CLI to trace the code.
 </p>
 
 <p align="center">
   <a href="#install-with-your-agent">Agent setup</a> ·
-  <a href="#get-the-cli">Get the CLI</a> ·
+  <a href="#the-seven-skills">Skills</a> ·
+  <a href="#get-the-cli">CLI</a> ·
   <a href="#guides">Guides</a>
 </p>
 
+## Start with a small change
+
+Say you’re building a one-page site with Codex or Claude Code.
+
+> Keep my contact form draft if I refresh the page.
+
+Saving every keystroke handles the refresh. It can also bring back a message you already sent. Weave’s [Systems skill](skills/weave-systems/SKILL.md) prompts your agent to check what happens after you hit Send. **A failed send should keep the draft. A successful send should clear it.**
+
+[Use one skill on its own](docs/setup.md#bring-just-the-skills) or [install all seven](#install-with-your-agent). Ask for changes in your own words. Your agent edits the code and runs the checks.
+
 ## Quick start
 
-[Get the CLI](#get-the-cli), then run this from your project root. Weave works offline without project setup, an account, or a model.
+[Get the CLI](#get-the-cli) and run this from a project root. Weave reads the code locally without running it. The scan needs no account, model or project setup.
 
 ```sh
 weave scan --stateless --serve
 ```
 
-Open the printed URL to explore the Workbench. Weave reads your code without running it. Reload to see edits or press **Ctrl+C** to stop. Omit `--serve` for terminal output.
+Open the printed URL to explore the Workbench. Reload to see edits. Press **Ctrl+C** to stop, or leave off `--serve` for terminal output.
+
+### One helper, two callers
+
+In Weave’s own code, [`refresh`](src/workspace.rs#L615) and [`consistent`](src/workspace.rs#L622) both call [`check_selection`](src/workspace.rs#L585). Could we skip the second check?
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/graph-dark.png">
   <source media="(max-width: 600px)" srcset="docs/assets/graph-light.png">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-dark.png">
-  <img src="docs/assets/workbench-light.png" alt="Weave Workbench tracing pack to its two callers, manifest and labels. Each takes a different path depending on the third return value.">
+  <img src="docs/assets/workbench-light.png" alt="The Weave Workbench shows refresh and consistent calling check_selection. The Inspector highlights the call at line 622, where consistent passes false for retry.">
 </picture>
 
-### One helper, two callers
+The first caller allows a retry. The second checks whether the files changed again **during** that retry. Skip the last check and the agent can get an answer about code that’s already out of date.
 
-Can a shipping manifest ignore the last value returned by `pack`? To trace the example above, run this from the source checkout or extracted bundle.
-
-```sh
-weave scan --stateless --root examples/parcels --anchor "batches.py#manifest"
-```
-
-Add `--serve --once` to view the graph. In [the parcel code](examples/parcels/batches.py), the last value is a flag. It tells `manifest` and `labels` what the numbers mean. Consider four parcels going to Elm, Elm, Pine, and Elm.
-
-| Representation | Values | What the manifest needs |
-| --- | --- | --- |
-| Parcels at each stop | `2, 1, 1` | Use the counts directly. |
-| Running totals | `2, 3, 4` | Subtract the previous total at each stop. |
-
-Ignoring the flag can turn four parcels into nine. In an independent check, that shortcut got **all 728 label lists right** and **348 manifests wrong**. Taking counts from `group_stops` before the conversion passed both checks in every case.
-
-<details>
-<summary>Reproduce the comparison with Python 3.11 or later</summary>
-
-The [test script](tools/check_discovery.py) runs the original code and both alternatives in a temporary project. It checks each label and manifest against the route.
-
-From a Windows source build, run the check in PowerShell.
-
-```powershell
-python -B tools/check_discovery.py .\target\release\weave.exe --batches
-```
-
-In the extracted ZIP, replace `.\target\release\weave.exe` with `.\weave.exe`.
-
-From a macOS or Linux source build, run the same check with the Unix executable.
+To follow the example, run this in a [source checkout](#build-from-source) with the current build.
 
 ```sh
-python3 -B tools/check_discovery.py ./target/release/weave --batches
+weave scan --stateless --anchor "src/workspace.rs#check_selection" --serve --include-source
 ```
 
-[How the comparison works](docs/decisions.md#what-can-the-next-reader-accept)
+Select either caller and press **T** to trace its path. A dashed line marks a name match. Check the source and [run the test](src/refresh_tests.rs#L151) before trusting the proposed shortcut.
 
-</details>
+```sh
+cargo test --locked --bin weave editing_scope_during_query
+```
+
+`--include-source` embeds nearby lines in the page. Only use it for code you can include in the report. [How the Workbench handles source](docs/guide.md#compare-and-inspect) · [Try a smaller Python example](docs/decisions.md#what-can-the-next-reader-accept)
+
+## The seven skills
+
+Each skill is a short guide your existing agent can read. They work without the CLI. When the CLI is available, your agent can follow callers, compare a proposed edit and cite exact files and lines.
+
+| Skill | When it helps |
+| --- | --- |
+| [Task](skills/weave-task/SKILL.md) | Start with an ordinary request and choose what would count as a working result. |
+| [Reframe](skills/weave-reframe/SKILL.md) | “Undo import” could also erase later edits. Decide which changes to keep. |
+| [Systems](skills/weave-systems/SKILL.md) | Follow a change across callers, retries or saved state. |
+| [Unblock](skills/weave-unblock/SKILL.md) | When two explanations fit a bug, find a check that separates them. |
+| [Invent](skills/weave-invent/SKILL.md) | When every proposed fix still copies the same data, look for a way to avoid the copy. |
+| [Further](skills/weave-further/SKILL.md) | Keep the working fix and compare it with a different approach to the remaining problem. |
+| [Init](skills/weave-init/SKILL.md) | Set up a project and verify what a fresh agent session can see. |
 
 ## Install with your agent
 
@@ -138,7 +143,7 @@ Keep the download or source checkout outside the project you want to investigate
 2. Compare the ZIP’s SHA-256 with a trusted copy of the [release record](https://github.com/xxrgo/weave/blob/main/releases/52-r2.md) before extracting it. Check `weave.exe` against the same record before running it. Stop on any mismatch.
 3. Open PowerShell in the extracted folder. Use `.\weave.exe` in place of `weave` in the examples.
 
-For the Workbench shown above, or if you need another platform, [build from source](#build-from-source).
+The 52-r2 bundle predates the Workbench shown above. [Build from source](#build-from-source) for the updated interface, the `--include-source` option, or another platform.
 
 ### Build from source
 
