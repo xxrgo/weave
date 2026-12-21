@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="docs/assets/weave.svg" alt="Weave" width="360">
+  <a href="https://tryweave.dev/"><img src="docs/assets/weave.svg" alt="Weave" width="360"></a>
 </h1>
 
 <p align="center">
@@ -8,6 +8,9 @@
 </p>
 
 <p align="center">
+  <strong><a href="https://tryweave.dev/">tryweave.dev</a></strong> ·
+  <a href="https://tryweave.dev/docs/">Docs</a> ·
+  <a href="https://tryweave.dev/docs/agents/">For agents</a> ·
   <a href="#install-with-your-agent">Agent setup</a> ·
   <a href="#the-seven-skills">Skills</a> ·
   <a href="#get-the-cli">CLI</a> ·
@@ -20,7 +23,9 @@ Say you’re building a one-page site with Codex or Claude Code.
 
 > Keep my contact form draft if I refresh the page.
 
-Saving every keystroke handles the refresh. It can also bring back a message you already sent. Weave’s [Systems skill](skills/weave-systems/SKILL.md) prompts your agent to check what happens after you hit Send. **A failed send should keep the draft. A successful send should clear it.**
+Saving every keystroke handles the refresh. It can also bring back a message you already sent. Weave’s [Systems skill](skills/weave-systems/SKILL.md) prompts your agent to check what happens after you hit Send. **Keep the draft on failure. On success, clear only the version you sent.**
+
+Choose **Edit mid-send** in the [interactive draft example](https://tryweave.dev/#skills). The first message goes through and your newer text stays in the form.
 
 [Use one skill on its own](docs/setup.md#bring-just-the-skills) or [install all seven](#install-with-your-agent). Ask for changes in your own words. Your agent edits the code and runs the checks.
 
@@ -46,6 +51,8 @@ In Weave’s own code, [`refresh`](src/workspace.rs#L615) and [`consistent`](src
 </picture>
 
 The first caller allows a retry. The second checks whether the files changed again **during** that retry. Skip the last check and the agent can get an answer about code that’s already out of date.
+
+[Replay the test across 151 files](https://tryweave.dev/#replay) · [Explore the sample Workbench](https://tryweave.dev/workbench/)
 
 To follow the example, run this in a [source checkout](#build-from-source) with the current build.
 
