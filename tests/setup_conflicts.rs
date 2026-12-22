@@ -22,7 +22,8 @@ fn setup(root: &Path, mode: &str, ok: bool) {
 #[test]
 fn an_edited_workflow_blocks_preparation_before_the_old_graph_is_replaced() {
     for (file, mode) in [
-        (".claude/skills/weave-task/SKILL.md", "--skills"),
+        (".agents/skills/weave-task/SKILL.md", "--skills"),
+        (".agents/skills/weave-init/LICENSE", "--skills"),
         (".agents/skills/weave-init/SKILL.md", "--instructions"),
         ("AGENTS.md", "--instructions"),
     ] {

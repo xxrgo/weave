@@ -1,6 +1,7 @@
 ---
 name: weave-systems
 description: Trace interactions across components, tools or people when a local decision depends on another owner or changes their obligations.
+license: LicenseRef-MITNC-1.0
 ---
 
 Follow one action back to where its inputs first exist and forward to the last person or process that relies on the result. Where do meaning, ownership or timing change? Include paths outside the call graph, such as a build step, a device or yesterday's installation.

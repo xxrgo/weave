@@ -42,11 +42,10 @@ fn both_paths_install_standalone_skills_and_the_same_decision_point() {
         ] {
             let skill = ok(p, &["guide", topic]);
             assert!(skill.starts_with(&format!("---\nname: weave-{topic}\ndescription: ")));
-            for layer in [".agents", ".claude"] {
-                let file = p.join(format!("{layer}/skills/weave-{topic}/SKILL.md"));
-                assert_eq!(fs::read_to_string(file).unwrap(), skill);
-            }
+            let file = p.join(format!(".agents/skills/weave-{topic}/SKILL.md"));
+            assert_eq!(fs::read_to_string(file).unwrap(), skill);
         }
+        assert!(!p.join(".claude").exists() && !p.join("CLAUDE.md").exists());
         assert!(!p.join(".codex").exists());
         ok(p, args);
         assert_eq!(fs::read_to_string(p.join("AGENTS.md")).unwrap(), route);
@@ -57,12 +56,18 @@ fn both_paths_install_standalone_skills_and_the_same_decision_point() {
 fn an_edited_optional_skill_blocks_both_installers_before_writing() {
     let d = tempdir().unwrap();
     let p = d.path();
-    let dir = p.join(".claude/skills/weave-further");
+    let dir = p.join(".agents/skills/weave-further");
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("SKILL.md"), "local").unwrap();
     for args in [&["teach"][..], &["setup", "--instructions"]] {
         assert!(!weave(p, args).status.success());
-        for absent in [".weave", ".agents", "AGENTS.md", "CLAUDE.md"] {
+        for absent in [
+            ".weave",
+            ".agents/skills/weave-task",
+            ".claude",
+            "AGENTS.md",
+            "CLAUDE.md",
+        ] {
             assert!(!p.join(absent).exists());
         }
         assert_eq!(fs::read_to_string(dir.join("SKILL.md")).unwrap(), "local");
@@ -84,9 +89,7 @@ fn teach_updates_the_seven_skill_note_including_the_active_override() {
     let status: serde_json::Value = serde_json::from_str(&ok(p, &["setup", "--json"])).unwrap();
     let graph = p.join(".weave/graph.v1");
     let original = fs::read(&graph).unwrap();
-    for host in ["codex", "claude"] {
-        assert_eq!(status["project_instructions"][host], "update_available");
-    }
+    assert_eq!(status["project_instructions"]["codex"], "update_available");
     assert_eq!(fs::read_to_string(&active).unwrap(), local(old));
     let edited = local(old).replace("good fix", "local fix");
     fs::write(&active, &edited).unwrap();

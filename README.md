@@ -8,6 +8,10 @@
 </p>
 
 <p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License: MITNC-1.0"></a>
+</p>
+
+<p align="center">
   <strong><a href="https://tryweave.dev/">tryweave.dev</a></strong> ·
   <a href="https://tryweave.dev/docs/">Docs</a> ·
   <a href="https://tryweave.dev/docs/agents/">For agents</a> ·
@@ -22,7 +26,7 @@
 
 ## Start with a small change
 
-Say you’re building a one-page site with Codex or Claude Code.
+Say you’re building a one-page site with your coding agent.
 
 > Keep my contact form draft if I refresh the page.
 
@@ -73,7 +77,9 @@ cargo test --locked --bin weave editing_scope_during_query
 
 ## The seven skills
 
-Each skill is a short guide your existing agent can read. They work without the CLI. When the CLI is available, your agent can follow callers, compare a proposed edit and cite exact files and lines.
+Each skill is a short guide that works with or without the CLI. With the CLI, your agent can follow callers, compare a proposed edit and cite exact files and lines.
+
+Use the skills with your preferred tools under the [MITNC-1.0 license](LICENSE).
 
 | Skill | When it helps |
 | --- | --- |
@@ -87,7 +93,7 @@ Each skill is a short guide your existing agent can read. They work without the 
 
 ## Install with your agent
 
-Open **your project** in Codex or Claude Code. Choose one prompt and paste it into a chat that can run commands. Already using Weave? [Upgrade your installation](#upgrade-a-prepared-project).
+Open **your project** in your coding agent. Choose one prompt and paste it into a chat that can run commands. Already using Weave? [Upgrade your installation](#upgrade-a-prepared-project).
 
 <details>
 <summary><strong>Install from GitHub</strong></summary>
@@ -121,7 +127,7 @@ the current setting. Verify any change with "memory status".
 
 ```text
 Install Weave from the verified folder I supplied. Use its weave.exe
-to confirm that "guide project --json" reports 52-r3 and extractor
+to confirm that "guide project --json" reports 52-r4 and extractor
 52 and that "languages" lists Lua. Read "guide init". From my project
 root run "setup --instructions --local-cli". Preserve local edits
 and stop on conflicts. Check "status" and scan one source file with
@@ -149,8 +155,8 @@ Keep the download or source checkout outside the project you want to investigate
 
 ### Windows x64
 
-1. Download the [52-r3 Windows ZIP](https://github.com/xxrgo/weave/releases/tag/52-r3). The bundle is unsigned.
-2. Compare the ZIP’s SHA-256 with a trusted copy of the [release record](https://github.com/xxrgo/weave/blob/main/releases/52-r3.md) before extracting it. Check `weave.exe` against the same record before running it. Stop on any mismatch.
+1. Download the [52-r4 Windows ZIP](https://github.com/xxrgo/weave/releases/tag/52-r4). The bundle is unsigned.
+2. Compare the ZIP’s SHA-256 with a trusted copy of the [release record](https://github.com/xxrgo/weave/blob/main/releases/52-r4.md) before extracting it. Check `weave.exe` against the same record before running it. Stop on any mismatch.
 3. Open PowerShell in the extracted folder. Use `.\weave.exe` in place of `weave` in the examples.
 
 The Windows bundle includes the Workbench shown above. For another platform, [build from source](#build-from-source).
@@ -169,7 +175,9 @@ Run `./target/release/weave` on Unix or `.\target\release\weave.exe` on Windows.
 
 ### Upgrade a prepared project
 
-Use the [update prompt](docs/migrations/52-r3/update.md) in your project chat. For a replacement executable, older index, or shared installation, use the [migration prompt](docs/migrations/52-r3/migrate.md). Back up local state and coordinate all readers before refreshing a shared index. See [upgrade checks](docs/setup.md#upgrade-a-prepared-project) and [prompt history](docs/migrations/README.md).
+**Upgrading from 52-r3 or earlier?** Replace the old executable and [refresh your skills](docs/setup.md#upgrading-from-52-r3-or-earlier). The installer now targets `.agents/skills` and leaves existing host-specific installations alone.
+
+Use the [update prompt](docs/migrations/52-r4/update.md) in your project chat. For a replacement executable, older index, or shared installation, use the [migration prompt](docs/migrations/52-r4/migrate.md). Back up local state and coordinate all readers before refreshing a shared index. See [upgrade checks](docs/setup.md#upgrade-a-prepared-project) and [prompt history](docs/migrations/README.md).
 
 For **Lua**, check that `weave guide project --json` reports extractor 52 and `weave languages` lists Lua. Extractor 50 could crash on Lua loops or associate a comparison with the wrong function.
 
@@ -195,3 +203,7 @@ For a narrower question, point `weave scan` at a function (`--anchor "src/billin
 | Decide whether a simpler design holds up | [Worked examples](docs/decisions.md) |
 | Understand what Weave can and can’t infer | [Evidence model and limits](docs/architecture.md) |
 | Build, test, or measure Weave | [Verification](docs/verification.md) |
+
+## License
+
+Weave is source-available under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Section 2 excludes Anthropic and related parties. Section 2(c) preserves independent developers’ choice of tools. [Third-party components](docs/third-party.md) retain their own licenses.

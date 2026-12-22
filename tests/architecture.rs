@@ -57,12 +57,11 @@ fn no_prompt_or_optional_adapter_is_needed_for_the_primary_investigation() {
         .to_owned();
     assert!(guide.contains("weave scan") && guide.contains("--path") && guide.contains("--anchor"));
     assert!(!guide.contains("5000") && !guide.contains("weave ask \""));
-    for host in [".agents", ".claude"] {
-        assert_eq!(
-            fs::read_to_string(p.join(host).join("skills/weave-task/SKILL.md")).unwrap(),
-            guide
-        )
-    }
+    assert_eq!(
+        fs::read_to_string(p.join(".agents/skills/weave-task/SKILL.md")).unwrap(),
+        guide
+    );
+    assert!(!p.join(".claude").exists());
     assert!(!p.join(".ael").exists() && !p.join(".codex/hooks.json").exists());
     assert_eq!(json(p, &["scan"])["findings"], whole["findings"]);
 }

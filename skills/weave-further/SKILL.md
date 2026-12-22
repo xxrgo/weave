@@ -1,6 +1,7 @@
 ---
 name: weave-further
 description: Use before settling on an open-ended improvement, even when the first fix works. Test whether the remaining limitation can go away.
+license: LicenseRef-MITNC-1.0
 ---
 
 Keep the good result as a control. Return to what the user wanted to do. Where does your fix help most? Try a case it barely touches. What would still disappoint someone even if you made the part you fixed perfect?

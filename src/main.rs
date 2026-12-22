@@ -71,7 +71,7 @@ enum Command {
     Scan(Scan),
     /// Map components, source paths, cross-component calls, tests and review gaps.
     Map(initialization::map::Options),
-    /// Install project instructions and skills only. Leaves the index and hooks alone.
+    /// Install skills in .agents and update AGENTS.md. Leaves the index and hooks alone.
     Teach,
     /// List built-in language packs, source extensions and analysis limits.
     Languages,
@@ -94,10 +94,10 @@ enum Command {
         /// Add only the project Codex prompt hook. Codex still requires trust review.
         #[arg(long)]
         codex: bool,
-        /// Install project-scoped Weave skills without replacing local edits.
+        /// Install skills in .agents/skills without replacing local edits.
         #[arg(long)]
         skills: bool,
-        /// Install Weave skills and add a short route to project instruction files.
+        /// Install project skills and update AGENTS.md.
         #[arg(long)]
         instructions: bool,
         /// Copy this executable into the private .weave directory. Never replaces a different copy.
@@ -549,7 +549,7 @@ fn print_skill_review(
     if review.incomplete {
         writeln!(
             out,
-            "Skill inventory incomplete. Inspect both host skill directories before cleanup."
+            "Skill inventory incomplete. Inspect .agents/skills before cleanup."
         )?;
     }
     Ok(())
@@ -2377,8 +2377,8 @@ fn run(cli: Cli) -> Result<()> {
                 print_skill_review(&mut out, &s.skill_review)?;
                 writeln!(
                     out,
-                    "Project instructions · Codex {} · Claude {} · host use unverified",
-                    s.project_instructions.codex, s.project_instructions.claude
+                    "Project instructions · {} · host use unverified",
+                    s.project_instructions.codex
                 )?;
                 if let Some(n) = s.instruction_files_updated {
                     writeln!(out, "Project instruction files updated · {n}")?;

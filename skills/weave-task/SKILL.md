@@ -1,6 +1,7 @@
 ---
 name: weave-task
 description: Guide project questions, reviews, plans and changes. Revisit the goal after a working fix.
+license: LicenseRef-MITNC-1.0
 ---
 
 If the example is fixed, where could the user's goal still fall short? Carry that into your plan or checks. For a routine fix, verify it and finish.

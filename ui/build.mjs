@@ -31,7 +31,7 @@ for (const [file, entry] of [
   const assets = {
     STYLE: asset('.css'),
     SCRIPT: asset(entry + '.js'),
-    NOTICES: await text('docs/third-party.md'),
+    NOTICES: (await text('LICENSE')) + '\n' + (await text('docs/third-party.md')),
     WORKER: map ? await text('node_modules/elkjs/lib/elk-worker.min.js') : '',
   }
   for (const value of Object.values(assets)) {

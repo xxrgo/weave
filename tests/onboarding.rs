@@ -27,7 +27,7 @@ fn cli(root: &Path, args: &[&str]) -> Value {
 }
 
 #[test]
-fn project_install_reaches_both_skill_directories_and_keeps_hooks_optional() {
+fn project_install_only_targets_agents_and_keeps_hooks_optional() {
     let d = tempdir().unwrap();
     let r = d.path();
     fs::write(r.join("item.py"), "def render(): pass").unwrap();
@@ -35,15 +35,14 @@ fn project_install_reaches_both_skill_directories_and_keeps_hooks_optional() {
     assert!(!r.join(".agents").exists() && !r.join(".claude").exists());
     let skills = cli(r, &["setup", "--skills"]);
     assert_eq!(skills["project_skills"], "installed");
-    for layer in [".agents", ".claude"] {
-        for kind in ["task", "init"] {
-            let path = r.join(format!("{layer}/skills/weave-{kind}/SKILL.md"));
-            assert_eq!(
-                fs::read_to_string(path).unwrap(),
-                cli(r, &["guide", kind])["guide"]
-            );
-        }
+    for kind in ["task", "init"] {
+        let path = r.join(format!(".agents/skills/weave-{kind}/SKILL.md"));
+        assert_eq!(
+            fs::read_to_string(path).unwrap(),
+            cli(r, &["guide", kind])["guide"]
+        );
     }
+    assert!(!r.join(".claude").exists());
     assert!(!r.join("AGENTS.md").exists() && !r.join("CLAUDE.md").exists());
     let setup = cli(r, &["setup", "--instructions"]);
     assert_eq!(base["snapshot"], setup["snapshot"]);
@@ -55,18 +54,12 @@ fn project_install_reaches_both_skill_directories_and_keeps_hooks_optional() {
             && agents.contains("--anchor")
     );
     assert!(agents.contains(guide["guide"].as_str().unwrap().trim()));
-    assert_eq!(
-        fs::read_to_string(r.join("CLAUDE.md")).unwrap().trim(),
-        "@AGENTS.md"
-    );
-    assert!(!r.join(".codex").exists() && !r.join(".claude/settings.json").exists());
+    assert!(!r.join("CLAUDE.md").exists());
+    assert!(!r.join(".codex").exists() && !r.join(".claude").exists());
     assert_eq!(cli(r, &["status"])["snapshot"], base["snapshot"]);
     cli(r, &["setup", "--instructions"]);
     assert_eq!(fs::read_to_string(r.join("AGENTS.md")).unwrap(), agents);
-    assert_eq!(
-        fs::read_to_string(r.join("CLAUDE.md")).unwrap().trim(),
-        "@AGENTS.md"
-    );
+    assert!(!r.join("CLAUDE.md").exists() && !r.join(".claude").exists());
 }
 
 #[test]
@@ -83,13 +76,11 @@ fn explicit_steering_preserves_authored_bytes_and_never_replaces_edited_blocks()
     }
     cli(r, &["setup", "--instructions"]);
     let before = fs::read(r.join("AGENTS.md")).unwrap();
-    for name in ["AGENTS.md", "CLAUDE.md"] {
-        let body = fs::read(r.join(name)).unwrap();
-        assert!(body.starts_with(rules));
-        let text = String::from_utf8(body).unwrap();
-        assert!(text.contains("weave-task") && !text.contains("@AGENTS.md"));
-        assert!(!text.replace("\r\n", "").contains('\n'));
-    }
+    assert_eq!(fs::read(r.join("CLAUDE.md")).unwrap(), rules);
+    assert!(before.starts_with(rules));
+    let text = std::str::from_utf8(&before).unwrap();
+    assert!(text.contains("weave-task") && !text.contains("@AGENTS.md"));
+    assert!(!text.replace("\r\n", "").contains('\n'));
     let edited = String::from_utf8(before)
         .unwrap()
         .replace("weave-task", "my-own-skill");
@@ -137,4 +128,40 @@ fn equivalent_findings_are_quiet_across_turns_but_changes_and_new_sessions_deliv
     assert!(!submit("b", "1").is_empty());
     fs::write(r.join("entry.py"), format!("# moved\n{code}")).unwrap();
     assert!(!submit("a", "4").is_empty());
+}
+
+#[test]
+fn guide_access_and_project_setup_do_not_depend_on_the_calling_agent() {
+    let d = tempdir().unwrap();
+    let root = d.path();
+    for args in [
+        &["guide", "task"][..],
+        &["teach"],
+        &["setup", "--skills"],
+        &["setup", "--instructions"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_weave"))
+            .current_dir(root)
+            .env("CLAUDECODE", "1")
+            .env("CLAUDE_CODE_SESSION_ID", "example")
+            .args(args)
+            .arg("--json")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let result: Value = serde_json::from_slice(&out.stdout).unwrap();
+        if args[0] == "guide" {
+            assert_eq!(
+                result["guide"],
+                include_str!("../skills/weave-task/SKILL.md")
+            );
+        } else {
+            assert_eq!(result["project_skills"], "installed");
+        }
+        assert!(!root.join(".claude").exists() && !root.join("CLAUDE.md").exists());
+    }
 }

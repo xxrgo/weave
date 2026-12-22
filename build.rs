@@ -2,6 +2,7 @@ use std::process::Command;
 
 fn main() {
     for path in [
+        "LICENSE",
         "ui",
         "package.json",
         "package-lock.json",

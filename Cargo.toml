@@ -3,8 +3,10 @@ name = "weave"
 version = "0.1.0"
 edition = "2024"
 description = "Local evidence and alternative paths for a coding task"
+license-file = "LICENSE"
 publish = false
 include = [
+    "/LICENSE",
     "/build.rs",
     "/package.json",
     "/package-lock.json",

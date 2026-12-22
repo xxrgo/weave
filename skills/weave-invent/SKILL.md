@@ -1,6 +1,7 @@
 ---
 name: weave-invent
 description: Create a genuinely different option when starting from scratch or when every plausible solution keeps the same limitation.
+license: LicenseRef-MITNC-1.0
 ---
 
 Describe a result so useful that polishing the current approach could never get there. Walk through a single use as though it already existed. What doesn't the person or system have to do anymore? What can they do now?

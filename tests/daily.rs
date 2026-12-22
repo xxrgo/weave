@@ -26,10 +26,9 @@ fn installed_task_has_a_small_default_and_optional_checks_in_the_binary() {
     run(p, &["setup", "--instructions"]);
     let task = run(p, &["guide", "task"]);
     let checks = run(p, &["guide", "checks"]);
-    for host in [".agents", ".claude"] {
-        let name = p.join(host).join("skills/weave-task/SKILL.md");
-        assert_eq!(fs::read_to_string(name).unwrap(), task);
-    }
+    let name = p.join(".agents/skills/weave-task/SKILL.md");
+    assert_eq!(fs::read_to_string(name).unwrap(), task);
+    assert!(!p.join(".claude").exists());
     for needed in [
         "weave scan",
         "--anchor",
@@ -177,12 +176,10 @@ fn daily_setup_distinguishes_skills_project_cues_and_real_host_delivery() {
     let base = status(&["setup", "--skills", "--json"]);
     assert_eq!(base["project_skills"], "installed");
     assert_eq!(base["project_instructions"]["codex"], "absent");
-    assert_eq!(base["project_instructions"]["claude"], "absent");
     assert!(!p.join("AGENTS.md").exists());
     let installed = status(&["setup", "--instructions", "--json"]);
     let route = &installed["project_instructions"];
     assert_eq!(route["codex"], "present");
-    assert_eq!(route["claude"], "imported");
     assert_eq!(installed["delivery"]["verified"], false);
     assert_eq!(
         status(&["status", "--json"])["project_instructions"],
@@ -191,7 +188,6 @@ fn daily_setup_distinguishes_skills_project_cues_and_real_host_delivery() {
     fs::write(p.join("AGENTS.override.md"), "user policy\n").unwrap();
     let override_state = status(&["status", "--json"]);
     assert_eq!(override_state["project_instructions"]["codex"], "absent");
-    assert_eq!(override_state["project_instructions"]["claude"], "imported");
     let text = fs::read_to_string(p.join("AGENTS.md"))
         .unwrap()
         .replace("weave-task", "custom");
@@ -199,34 +195,45 @@ fn daily_setup_distinguishes_skills_project_cues_and_real_host_delivery() {
     fs::remove_file(p.join("AGENTS.override.md")).unwrap();
     let edited = status(&["status", "--json"]);
     assert_eq!(edited["project_instructions"]["codex"], "edited");
-    assert_eq!(edited["project_instructions"]["claude"], "edited");
     assert_eq!(fs::read_to_string(p.join("AGENTS.md")).unwrap(), text);
     assert!(!p.join(".codex").exists());
 }
 
 #[test]
-fn an_import_must_refer_to_this_checkout_from_the_actual_instruction_directory() {
-    for (file, import, correct) in [
-        ("CLAUDE.md", "@../AGENTS.md", false),
-        ("CLAUDE.md", "@./AGENTS.md", true),
-        (".claude/CLAUDE.md", "@AGENTS.md", false),
-        (".claude/CLAUDE.md", "@../AGENTS.md", true),
+fn existing_claude_installations_and_imports_remain_untouched() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let dir = root.join(".claude/skills/weave-task");
+    fs::create_dir_all(&dir).unwrap();
+    let existing = [
+        ("CLAUDE.md", "Local policy\r\n@AGENTS.md\r\n"),
+        (
+            ".claude/CLAUDE.md",
+            "<!-- weave:task -->\nCustom route\n<!-- /weave:task -->\n",
+        ),
+        (".claude/settings.json", "{}\n"),
+        (".claude/skills/weave-task/SKILL.md", "local changes\n"),
+    ];
+    for (file, text) in existing {
+        fs::write(root.join(file), text).unwrap();
+    }
+    for args in [
+        &["teach", "--json"][..],
+        &["setup", "--instructions", "--json"],
+        &["setup", "--skills", "--json"],
+        &["status", "--json"],
     ] {
-        let d = tempdir().unwrap();
-        let p = d.path();
-        fs::create_dir(p.join(".claude")).unwrap();
-        fs::write(p.join(file), import).unwrap();
-        let r: Value =
-            serde_json::from_str(&run(p, &["setup", "--instructions", "--json"])).unwrap();
+        let state: Value = serde_json::from_str(&run(root, args)).unwrap();
+        assert!(state["project_instructions"].get("claude").is_none());
+        assert_eq!(state["project_skills"], "installed");
+        for (file, text) in existing {
+            assert_eq!(fs::read_to_string(root.join(file)).unwrap(), text);
+        }
         assert_eq!(
-            r["project_instructions"]["claude"],
-            if correct { "imported" } else { "present" },
-            "{file} {r}"
+            fs::read_dir(root.join(".claude/skills")).unwrap().count(),
+            1
         );
-        let current = fs::read_to_string(p.join(file)).unwrap();
-        assert!(current.starts_with(import));
-        assert_eq!(current.contains("weave-task"), !correct);
-        assert_eq!(fs::read(p.join(file)).unwrap(), current.as_bytes());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
     }
 }
 

@@ -110,11 +110,9 @@ fn an_agent_with_a_source_reference_needs_neither_a_prompt_nor_another_tool() {
     let first = direct(&["ask", "--anchor", "list.py#read_plan", "--stateless"]);
     assert!(!root.join(".weave").exists());
     direct(&["setup", "--instructions"]);
-    for layer in [".agents", ".claude"] {
-        let guide =
-            fs::read_to_string(root.join(layer).join("skills/weave-task/SKILL.md")).unwrap();
-        assert!(guide.contains("weave ask --anchor") && guide.contains("file#symbol"));
-    }
+    let guide = fs::read_to_string(root.join(".agents/skills/weave-task/SKILL.md")).unwrap();
+    assert!(guide.contains("weave ask --anchor") && guide.contains("file#symbol"));
+    assert!(!root.join(".claude").exists());
     let normal = direct(&["ask", "--anchor", "list.py#read_plan"]);
     let json = direct(&["ask", "--anchor", "list.py#read_plan", "--json"]);
     let report: Value = serde_json::from_str(&json).unwrap();

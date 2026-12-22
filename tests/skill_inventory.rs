@@ -25,7 +25,7 @@ fn report_extra_entries_without_claiming_or_deleting_them() {
     let guide = invoke(root, &["guide", "task"]);
     for host in hosts {
         let base = root.join(host).join("skills");
-        fs::create_dir(base.join("unrelated")).unwrap();
+        fs::create_dir_all(base.join("unrelated")).unwrap();
         fs::create_dir(base.join("weave-retired")).unwrap();
         fs::write(base.join("weave-retired/SKILL.md"), &guide).unwrap();
         fs::create_dir(base.join("weave-local")).unwrap();
@@ -41,12 +41,7 @@ fn report_extra_entries_without_claiming_or_deleting_them() {
         assert_eq!(r["project_skills"], "installed");
         assert_eq!(
             r["skill_review"]["additional_entries"],
-            json!([
-                ".agents/skills/weave-local",
-                ".agents/skills/weave-retired",
-                ".claude/skills/weave-local",
-                ".claude/skills/weave-retired"
-            ])
+            json!([".agents/skills/weave-local", ".agents/skills/weave-retired"])
         );
         assert_eq!(r["skill_review"]["incomplete"], false);
         assert!(!r.to_string().contains("personal guidance"));
@@ -68,7 +63,8 @@ fn report_extra_entries_without_claiming_or_deleting_them() {
     }
     for args in [&["status"][..], &["teach"], &["setup", "--instructions"]] {
         let text = invoke(root, args);
-        assert!(text.contains(".claude/skills/weave-local"));
+        assert!(text.contains(".agents/skills/weave-local"));
+        assert!(!text.contains(".claude/skills/"));
         assert!(text.contains("ownership unknown"));
     }
 }

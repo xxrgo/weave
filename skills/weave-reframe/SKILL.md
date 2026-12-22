@@ -1,6 +1,7 @@
 ---
 name: weave-reframe
 description: Find the distinction behind an ambiguous report, a requested workflow or a question with different plausible meanings.
+license: LicenseRef-MITNC-1.0
 ---
 
 Imagine a perfect version of the requested change. Play the next moment. What does the person still have to remember, repeat, recover or decide?

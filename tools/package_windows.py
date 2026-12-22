@@ -15,6 +15,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = [
+    "LICENSE",
     "README.md",
     "docs/assets/weave.svg",
     "docs/assets/weave-mark.svg",
@@ -44,6 +45,8 @@ FILES = [
     "docs/migrations/52-r2/migrate.md",
     "docs/migrations/52-r3/update.md",
     "docs/migrations/52-r3/migrate.md",
+    "docs/migrations/52-r4/update.md",
+    "docs/migrations/52-r4/migrate.md",
     "tools/check_discovery.py",
     "examples/parcels/batches.py",
     "examples/parcels/checkout.py",

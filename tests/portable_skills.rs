@@ -3,7 +3,7 @@ use std::{fs, path::Path, process::Command};
 use tempfile::tempdir;
 
 #[test]
-fn each_portable_skill_is_identical_to_its_guide_and_both_installs() {
+fn each_portable_skill_matches_its_guide_and_licensed_project_copy() {
     let clean = tempdir().unwrap();
     let root = clean.path();
     let skills = Path::new(env!("CARGO_MANIFEST_DIR")).join("skills");
@@ -28,14 +28,21 @@ fn each_portable_skill_is_identical_to_its_guide_and_both_installs() {
         let relative = format!("weave-{topic}/SKILL.md");
         let bytes = fs::read(skills.join(&relative)).unwrap();
         assert_eq!(bytes, weave(&["guide", topic]));
-        for host in [".agents", ".claude"] {
-            let installed = root.join(host).join("skills").join(&relative);
-            assert_eq!(bytes, fs::read(&installed).unwrap());
-            let crlf = String::from_utf8(bytes.clone())
-                .unwrap()
-                .replace('\n', "\r\n");
-            fs::write(&installed, crlf).unwrap();
-        }
+        let installed = root.join(".agents/skills").join(&relative);
+        assert_eq!(bytes, fs::read(&installed).unwrap());
+        assert_eq!(
+            fs::read(installed.with_file_name("LICENSE")).unwrap(),
+            include_bytes!("../LICENSE")
+        );
+        let text = String::from_utf8(bytes).unwrap();
+        let (header, _) = text.split_once("\n---\n").unwrap();
+        assert!(
+            header
+                .lines()
+                .any(|line| line == "license: LicenseRef-MITNC-1.0")
+        );
+        assert!(!header.contains("disable-model-invocation") && !header.contains("user-invocable"));
+        fs::write(&installed, text.replace('\n', "\r\n")).unwrap();
     }
     // Copied skills on Windows also work without rewriting their line endings.
     let before = fs::read(root.join(".agents/skills/weave-invent/SKILL.md")).unwrap();
@@ -45,6 +52,7 @@ fn each_portable_skill_is_identical_to_its_guide_and_both_installs() {
         before
     );
     assert!(!root.join(".weave").exists());
+    assert!(!root.join(".claude").exists() && !root.join("CLAUDE.md").exists());
 }
 
 #[test]

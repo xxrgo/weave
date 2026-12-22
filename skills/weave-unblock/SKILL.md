@@ -1,6 +1,7 @@
 ---
 name: weave-unblock
 description: Separate plausible causes of a failure or uncover the condition that made an earlier approach lose.
+license: LicenseRef-MITNC-1.0
 ---
 
 At the point where you feel certain, ask what else would produce the same observation. Find the earliest place the explanations predict different things. Change one condition there or inspect a case that already differs.

@@ -1,0 +1,9 @@
+Update Weave in the active project to 52-r4, extractor 52. Follow the project’s instructions and keep the current installation scope.
+
+1. Identify the checkout, usual chat directory, linked worktrees and active clients. Inventory executable locations and hashes, running views, editor overrides, index generation, instructions, hooks and skills before refreshing anything.
+2. Verify the ZIP and executable against the trusted 52-r4 release record. For a source build verify the commit and run `npm ci --ignore-scripts`, `npm run check` and `cargo build --release --locked`. Confirm that `weave guide project --json` reports 52-r4 and extractor 52. The CLI version alone cannot distinguish this build.
+3. For a client replacement, older index, shared installation or mixed readers, follow this build’s `weave guide migrate`. Analysis, index format and limits are unchanged from 52-r3. All seven skills now carry MITNC-1.0 license metadata.
+4. Verify backups outside the checkout before changing files. Keep the authorized scope with `teach` for guidance alone, `setup` for the index alone, `setup --skills` for indexed skills or `setup --instructions` for full project guidance. Only `.agents/skills` receives updates. Leave other hosts’ files alone. Review conflicts with the owner. Preserve edits, settings and unrelated files.
+5. Check installed skills and licenses in `.agents/skills` and the active project instructions. For a prepared project inspect `status --json`, including `skill_review.additional_entries`. Compare a focused `scan --no-refresh` with `scan --stateless` at a known caller. Repeat the same installation to verify stability. On failure, restore the prior client and matching state from backup and retest.
+
+Report the before and after identities, checks, unresolved conflicts and recovery location. Do not change memory permissions, history, trust or hooks, edit application code, commit or push.

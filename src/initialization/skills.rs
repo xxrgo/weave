@@ -41,7 +41,7 @@ pub(crate) fn guide(topic: &str) -> Option<&'static str> {
         .find_map(|&(name, body)| (name.strip_prefix("weave-") == Some(topic)).then_some(body))
 }
 
-const LAYERS: [&str; 2] = [".agents", ".claude"];
+const LICENSE: &str = include_str!("../../LICENSE");
 
 fn folder(root: &Path, segments: &[&str], create: bool) -> Result<Option<PathBuf>> {
     let mut dir = root.to_owned();
@@ -64,9 +64,9 @@ fn folder(root: &Path, segments: &[&str], create: bool) -> Result<Option<PathBuf
     Ok(Some(dir))
 }
 
-struct Guide {
-    layer: &'static str,
+struct SkillFile {
     name: &'static str,
+    filename: &'static str,
     body: &'static str,
     previous: Option<blake3::Hash>,
 }
@@ -76,6 +76,9 @@ struct Guide {
 fn previous_release(name: &str, hash: blake3::Hash) -> bool {
     let allowed: &[&str] = match name {
         "weave-init" => &[
+            // Last distribution before MITNC-1.0 (52-r3), LF and CRLF.
+            "c66b8ed589040fc6ca42163fa08cb2fb932947d10f7dc527f57032b9953ba372",
+            "48db60744839bc773eaf80f901052eadfac79609935224fd1f6c71c16c2a63a1",
             // 49-r2 through 51-r1, before linked worktree guidance, LF and CRLF.
             "14d185866c3859ff0277ee46ece9515f52abbda9449afcbec4b57e818ae2f415",
             "c8186d3ba6aa4864f05fd367c6cb12eb99c9935e123ca267b162a786bdae25c9",
@@ -111,6 +114,9 @@ fn previous_release(name: &str, hash: blake3::Hash) -> bool {
             "520aa735748503bce0c0132a66f22286e0b06273adebddbc5a454badaeac0909",
         ],
         "weave-task" => &[
+            // Last distribution before MITNC-1.0 (52-r3), LF and CRLF.
+            "a8ce79a6ef702ba12f6737c1b65bb4699023ddbb07c6d4fdd06da36ca7640976",
+            "a5398c0dee8abcf53cc4c6731a05ea84a9c35cd19e425755b70f91339ec1c204",
             // 49-r1, before account reviews in chat, LF and CRLF.
             "46f0ce94d49e66f17b1a71f64f332872ca4bab25b01410bed7eb51d35d3763df",
             "c61879c40929461f1de9c5ff451e68282086cb8098cfa2e692ff62810df0fab0",
@@ -167,26 +173,41 @@ fn previous_release(name: &str, hash: blake3::Hash) -> bool {
             "0e432fed091e9d518c2f6ef28c98b00f6e22f494dd9c251f1ce69cc83edfd92e",
         ],
         "weave-reframe" => &[
+            // Last distribution before MITNC-1.0 (52-r3), LF and CRLF.
+            "3bce0023437550f94ab879bce180127b7d1540f7b56e591fffb3debc9ef878e2",
+            "9c653b6b3a0ef2083b17270ca1dc860758a24e0bd23e3ed725ce433950753f65",
             // First local skills bundle, LF and CRLF.
             "44e909e0c860423091baa976fef1d504c3bd234930c1211c133b788e297ba689",
             "0f035942d2f96168d3513283e90eacc247d20f9dec242971ab67b92b73fb4cb7",
         ],
         "weave-invent" => &[
+            // Last distribution before MITNC-1.0 (52-r3), LF and CRLF.
+            "46aded19192b0dae3d640fbd7fce1d72b364491b9779ad767253e78b72df7668",
+            "7ce8d5143f70fefd8a2b58da7224d794b2c128ee58df6d386a92ca2c595308d9",
             // First local skills bundle, LF and CRLF.
             "1ac6e74275445726438a42c00d25328e11fbd20089f3bc1de3c969367ed46205",
             "aa08229543aa9a7fec672b9509a3a61e58cbb326c3495121f8f805b709d93840",
         ],
         "weave-systems" => &[
+            // Last distribution before MITNC-1.0 (52-r3), LF and CRLF.
+            "31f2c9f4df7d96d533eee52c71889b8cfc321e47bf9ef8f094872618796846e2",
+            "3780c1a09227255f7020485f53373a25f99378191a3b8e8e437f139b57992ae8",
             // First local skills bundle, LF and CRLF.
             "56d191d649038eaacf0869b0fd02c4942cf804ebfb4d6e5a66ced311ec816331",
             "15670899cc7a286ad02e03fab19a591d141d4abbc63c791edb30cf088b63f9c2",
         ],
         "weave-unblock" => &[
+            // Last distribution before MITNC-1.0 (52-r3), LF and CRLF.
+            "e3256bb7ea4edf5340f16d1b1e9cdf152d9ff0401e6237b3668c5a97aaed7f59",
+            "bb240d85aaf6b2d1d39107d7f911bb7faaf9638a61c5651bfa5354f998a23e89",
             // First local skills bundle, LF and CRLF.
             "c66c774d6a9d40791703b5223b5881239eae55d913e35fbeb43ec394c0d0105f",
             "cadd595c486d6156e20b3bf559f176f53ea586d95cc75e4cbc40ed311572ebdd",
         ],
         "weave-further" => &[
+            // Last distribution before MITNC-1.0 (52-r3), LF and CRLF.
+            "88bad130c6e2e629d29aa8637a466028a0e8b138c12454ac30a2110b0190a248",
+            "6d2575fadcfa5d1b0900589199ef999cdcbbc40b1d64b48e0bdb866f969560f2",
             // Earlier seven-skill bundle, LF and CRLF.
             "6d954de29ffc0d525b0833dd4c0a864e217e647a41790249bf2f5bff76c35254",
             "7ff90585cf713c9b889bf3099ce9ac9626da3605f6e1c4e49f62c92e9482f9eb",
@@ -199,13 +220,14 @@ fn previous_release(name: &str, hash: blake3::Hash) -> bool {
     allowed.contains(&hash.to_hex().as_str())
 }
 
-fn missing(root: &Path) -> Result<Vec<Guide>> {
+fn missing(root: &Path) -> Result<Vec<SkillFile>> {
     let mut plan = vec![];
-    for layer in LAYERS {
-        for &(name, body) in GUIDES {
+    for &(name, guide) in GUIDES {
+        let dir = folder(root, &[".agents", "skills", name], false)?;
+        for (filename, body) in [("LICENSE", LICENSE), ("SKILL.md", guide)] {
             let mut previous = None;
-            if let Some(dir) = folder(root, &[layer, "skills", name], false)? {
-                let file = dir.join("SKILL.md");
+            if let Some(dir) = &dir {
+                let file = dir.join(filename);
                 if !file
                     .symlink_metadata()
                     .is_err_and(|e| e.kind() == ErrorKind::NotFound)
@@ -223,15 +245,15 @@ fn missing(root: &Path) -> Result<Vec<Guide>> {
                     }
                     let hash = blake3::hash(&existing);
                     ensure!(
-                        previous_release(name, hash),
-                        "existing {name} skill differs, review {layer}/skills before installing"
+                        filename == "SKILL.md" && previous_release(name, hash),
+                        "existing .agents/skills/{name}/{filename} differs, review before installing"
                     );
                     previous = Some(hash);
                 }
             }
-            plan.push(Guide {
-                layer,
+            plan.push(SkillFile {
                 name,
+                filename,
                 body,
                 previous,
             });
@@ -244,7 +266,7 @@ pub fn status(root: &Path) -> &'static str {
     match missing(root) {
         Ok(items) if items.is_empty() => "installed",
         Ok(items) if items.iter().any(|s| s.previous.is_some()) => "update_available",
-        Ok(items) if items.len() == GUIDES.len() * LAYERS.len() => "not_installed",
+        Ok(items) if items.len() == GUIDES.len() * 2 => "not_installed",
         Ok(_) => "partial",
         Err(_) => "unmanaged",
     }
@@ -260,47 +282,45 @@ pub(crate) struct Review {
 
 pub(crate) fn review(root: &Path) -> Review {
     let mut result = Review::default();
-    for host in LAYERS {
-        let dir = match folder(root, &[host, "skills"], false) {
-            Ok(Some(dir)) => dir,
-            Ok(None) => continue,
-            Err(_) => {
-                result.incomplete = true;
-                continue;
-            }
-        };
-        let Ok(entries) = fs::read_dir(dir) else {
+    let dir = match folder(root, &[".agents", "skills"], false) {
+        Ok(Some(dir)) => dir,
+        Ok(None) => return result,
+        Err(_) => {
+            result.incomplete = true;
+            return result;
+        }
+    };
+    let Ok(entries) = fs::read_dir(dir) else {
+        result.incomplete = true;
+        return result;
+    };
+    for (index, entry) in entries.enumerate() {
+        if index >= 4096 {
+            result.incomplete = true;
+            break;
+        }
+        let Ok(entry) = entry else {
             result.incomplete = true;
             continue;
         };
-        for (index, entry) in entries.enumerate() {
-            if index >= 4096 {
-                result.incomplete = true;
-                break;
-            }
-            let Ok(entry) = entry else {
-                result.incomplete = true;
-                continue;
-            };
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if !name.to_ascii_lowercase().starts_with("weave-")
-                || GUIDES.iter().any(|(known, _)| name == *known)
-            {
-                continue;
-            }
-            if name.len() > 80
-                || !name
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
-            {
-                result.incomplete = true;
-                continue;
-            }
-            result
-                .additional_entries
-                .push(format!("{host}/skills/{name}"));
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.to_ascii_lowercase().starts_with("weave-")
+            || GUIDES.iter().any(|(known, _)| name == *known)
+        {
+            continue;
         }
+        if name.len() > 80
+            || !name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+        {
+            result.incomplete = true;
+            continue;
+        }
+        result
+            .additional_entries
+            .push(format!(".agents/skills/{name}"));
     }
     result.additional_entries.sort_unstable();
     result.incomplete |= result.additional_entries.len() > 32;
@@ -308,7 +328,7 @@ pub(crate) fn review(root: &Path) -> Review {
     result
 }
 
-fn plan(root: &Path) -> Result<Vec<Guide>> {
+fn plan(root: &Path) -> Result<Vec<SkillFile>> {
     for var in ["HOME", "USERPROFILE", "CODEX_HOME"] {
         if let Some(home) = env::var_os(var).and_then(|s| PathBuf::from(s).canonicalize().ok()) {
             ensure!(home != root, "project skills cannot target the user home");
@@ -324,20 +344,19 @@ pub(crate) fn preflight(root: &Path) -> Result<()> {
 }
 
 pub fn install(root: &Path) -> Result<()> {
-    let plan = plan(root)?;
-    for Guide {
-        layer,
+    for SkillFile {
         name,
+        filename,
         body,
         previous,
-    } in plan
+    } in plan(root)?
     {
-        let dir =
-            folder(root, &[layer, "skills", name], true)?.expect("requested directory creation");
+        let dir = folder(root, &[".agents", "skills", name], true)?
+            .expect("requested directory creation");
         let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
         tmp.write_all(body.as_bytes())?;
         tmp.as_file().sync_all()?;
-        let file = dir.join("SKILL.md");
+        let file = dir.join(filename);
         if let Some(hash) = previous {
             ensure!(
                 blake3::hash(&workspace::read_bounded(&file, 128 << 10)?) == hash,

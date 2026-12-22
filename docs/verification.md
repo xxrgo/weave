@@ -1,6 +1,6 @@
 # Verification notes
 
-The source checkout includes the tests and verification tools. After building Weave, you can run the checks locally without a hosted service or an architecture workspace. The optional Windows packaging step bundles the executable, documentation, seven portable skills, a runnable example and an integrity manifest.
+The source checkout includes the tests and verification tools. After building Weave, you can run the checks locally without a hosted service or an architecture workspace. The optional Windows packaging step bundles the executable, license, documentation, seven portable skills, a runnable example and an integrity manifest.
 
 ## Repeat the functional checks
 
@@ -32,11 +32,11 @@ For a bundle intended for other people, `--portable` rebuilds offline with path 
 
 ## Evidence from this build
 
-The reference environment uses Windows x86-64, Rust 1.96.0 and Python 3.13.1. Run the full locked suite and seven separate example checks for the current revision. The browser tests support headless Chromium, WebKit and Firefox. Tests cover the following journeys.
+The 52-r4 verification environment uses Windows x86-64, Rust 1.100.1, Node.js 22.24.0 and Python 3.12.3. Run the full locked suite and seven separate example checks for the current revision. The browser tests support headless Chromium, WebKit and Firefox. Tests cover the following journeys.
 
 | Journey | What was checked |
 | --- | --- |
-| Skill migrations | All seven guides match both installations. Extra Weave-named entries remain intact and visible for review, including a byte-identical copy at another path. |
+| Skill migrations | All seven guides match their installed copies and ship with the license. Explicit upgrades preserve local edits and leave other hosts’ files alone. |
 | C++ data and build reports | Follow tables through quoted includes, preserve selected locations at the display limit, distinguish truncated references from invalid syntax and keep contradictory external claims separate from source resolution. |
 | Owner permission | Deny notebook access after setup, check checkout identity, preserve records on revocation and require a fresh confirmation for each deletion or export. Positive cases use a simulated owner. |
 | Conditional outputs | Start at a producer, a caller or a source range. Check separate first uses, renamed imports, discarded and shadowed values, unrelated diagnostics, changed helpers and loss of resolution. Compare the JSON positions and both paths in the offline view. |
@@ -89,7 +89,7 @@ The reference environment uses Windows x86-64, Rust 1.96.0 and Python 3.13.1. Ru
 | Retention | A pre-existing v1 record round-trips unchanged. Repeated setup and identical inputs do not duplicate reports. A missing or ambiguous reference withholds current advice and leaves other observed states inspectable. |
 | Browser | Loopback URL and host checks, port collision, offline reports, changed source before the first page request, injected markup treated as data and widths from 320 to 1440 pixels |
 | Workbench | Stable graph positions while tracing, phone selection and inspector expansion, keyboard search, browser history, source anchors passed back to the CLI, calls inside loops, text-only evidence, goal-specific checks and retained selection when a premise changes |
-| Agent onboarding | Project-only Codex and Claude Code skill directories, optional instruction routing, existing edits and trust files preserved, direct hook input and output, cross-turn deduplication, changed inputs and independent sessions |
+| Agent onboarding | Project-only skills, consistent guide access across environments, no changes to existing Claude files, optional instruction routing, existing edits and trust files preserved, direct hook input and output, cross-turn deduplication, changed inputs and independent sessions |
 
 The raw request “The gallery takes too long to open” returned no match on an isolated example. Following the reviewed source mapping to `open_catalog` with `--anchor` revealed two calls with one input. After the second argument changed, the same query withdrew the suggested repetition. The CLI test exercises the second lookup explicitly. This distinction matters because Weave does not run a semantic model or infer a user interface's internal vocabulary.
 

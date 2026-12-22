@@ -30,7 +30,6 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>> {
 #[derive(serde::Serialize)]
 pub(crate) struct Routing {
     pub codex: &'static str,
-    pub claude: &'static str,
 }
 
 fn previous_route(text: &str) -> Option<&'static str> {
@@ -55,38 +54,6 @@ fn managed(text: &str) -> &'static str {
     }
 }
 
-fn imports_project(text: &str, local: bool) -> bool {
-    text.lines().any(|line| {
-        if local {
-            line.trim() == "@../AGENTS.md"
-        } else {
-            matches!(line.trim(), "@AGENTS.md" | "@./AGENTS.md")
-        }
-    })
-}
-
-fn claude_path(root: &Path) -> Result<PathBuf> {
-    let top = root.join("CLAUDE.md");
-    if read(&top)?.is_some() {
-        return Ok(top);
-    }
-    let dir = root.join(".claude");
-    match dir.symlink_metadata() {
-        Ok(meta) => ensure!(
-            meta.is_dir() && !workspace::link(&meta),
-            "unsafe Claude project directory"
-        ),
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(top),
-        Err(e) => return Err(e.into()),
-    }
-    let nested = dir.join("CLAUDE.md");
-    Ok(if read(&nested)?.is_some() {
-        nested
-    } else {
-        top
-    })
-}
-
 // Report only what was found on disk. Never follow an arbitrary import,
 // expose instruction contents, or equate installation with host delivery.
 pub(crate) fn status(root: &Path) -> Routing {
@@ -108,31 +75,17 @@ pub(crate) fn status(root: &Path) -> Routing {
         Ok(None) => base,
         Err(_) => "unavailable",
     };
-    let claude = claude_path(root)
-        .and_then(|path| {
-            let body = text(&path)?.unwrap_or_default();
-            let direct = managed(&body);
-            Ok(
-                if direct == "absent" && imports_project(&body, path.parent() != Some(root)) {
-                    if base == "present" { "imported" } else { base }
-                } else {
-                    direct
-                },
-            )
-        })
-        .unwrap_or("unavailable");
-    Routing { codex, claude }
+    Routing { codex }
 }
 
 fn plan(root: &Path) -> Result<Vec<WritePlan>> {
-    let mut paths = vec![(root.join("AGENTS.md"), false)];
+    let mut paths = vec![root.join("AGENTS.md")];
     let extra = root.join("AGENTS.override.md");
     if read(&extra)?.is_some() {
-        paths.push((extra, false))
+        paths.push(extra);
     }
-    paths.push((claude_path(root)?, true));
     let mut writes = vec![];
-    for (path, claude) in paths {
+    for path in paths {
         let prior = read(&path)?;
         let text = std::str::from_utf8(prior.as_deref().unwrap_or_default())?;
         let normalized = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
@@ -167,8 +120,7 @@ fn plan(root: &Path) -> Result<Vec<WritePlan>> {
             });
             continue;
         }
-        if state == "present" || claude && imports_project(&normalized, path.parent() != Some(root))
-        {
+        if state == "present" {
             continue;
         }
         let mut next = text.to_owned();
@@ -179,17 +131,7 @@ fn plan(root: &Path) -> Result<Vec<WritePlan>> {
             }
             next.push_str(newline);
         }
-        // Import only when both instruction files are newly created for this project.
-        if claude
-            && prior.is_none()
-            && writes
-                .iter()
-                .any(|w: &WritePlan| w.original.is_none() && w.path == root.join("AGENTS.md"))
-        {
-            next.push_str("@AGENTS.md\n");
-        } else {
-            next.push_str(&ROUTE.replace('\n', newline));
-        }
+        next.push_str(&ROUTE.replace('\n', newline));
         ensure!(next.len() <= LIMIT, "instruction file is too large");
         writes.push(WritePlan {
             path,
