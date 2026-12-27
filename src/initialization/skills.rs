@@ -73,10 +73,23 @@ struct SkillFile {
 
 // Prior local distributions, LF and CRLF. Unknown bytes, including a
 // one-character edit, must never be replaced by the installer.
-fn previous_release(name: &str, hash: blake3::Hash) -> bool {
-    let allowed: &[&str] = match name {
+fn previous_release(name: &str, filename: &str, hash: blake3::Hash) -> bool {
+    let key = match filename {
+        "SKILL.md" => name,
+        "LICENSE" => "LICENSE",
+        _ => return false,
+    };
+    let allowed: &[&str] = match key {
+        // 52-r4 shipped the same license for all seven skills, LF and CRLF.
+        "LICENSE" => &[
+            "977cbc11d5737a032503a6d3a07023a6b415ecf6ca94852049cec2b58e91ee92",
+            "a60b2228b9f6f4d6e485e52f062a7a8e5979976ef24bce7fec73f1e820acbb62",
+        ],
         "weave-init" => &[
-            // Last distribution before MITNC-1.0 (52-r3), LF and CRLF.
+            // 52-r4, LF and CRLF.
+            "86761338be525556ad09693e8bbf824f8563affcac22f723ba71373de92e1c15",
+            "96cb5ce8d041fcb452ca052356c8cabd421dfa9888533247c62f8dfaff80df3e",
+            // 52-r3, before per-skill license metadata, LF and CRLF.
             "c66b8ed589040fc6ca42163fa08cb2fb932947d10f7dc527f57032b9953ba372",
             "48db60744839bc773eaf80f901052eadfac79609935224fd1f6c71c16c2a63a1",
             // 49-r2 through 51-r1, before linked worktree guidance, LF and CRLF.
@@ -114,7 +127,10 @@ fn previous_release(name: &str, hash: blake3::Hash) -> bool {
             "520aa735748503bce0c0132a66f22286e0b06273adebddbc5a454badaeac0909",
         ],
         "weave-task" => &[
-            // Last distribution before MITNC-1.0 (52-r3), LF and CRLF.
+            // 52-r4, LF and CRLF.
+            "e72d2f8ce0a429cb4714a54104f91e5c1399bbbb3d12fbe26ddf71c657380454",
+            "135a429a4baf606e61982c86ecf5dcc0469389e29fe4a5171671f176a0688c29",
+            // 52-r3, before per-skill license metadata, LF and CRLF.
             "a8ce79a6ef702ba12f6737c1b65bb4699023ddbb07c6d4fdd06da36ca7640976",
             "a5398c0dee8abcf53cc4c6731a05ea84a9c35cd19e425755b70f91339ec1c204",
             // 49-r1, before account reviews in chat, LF and CRLF.
@@ -173,7 +189,10 @@ fn previous_release(name: &str, hash: blake3::Hash) -> bool {
             "0e432fed091e9d518c2f6ef28c98b00f6e22f494dd9c251f1ce69cc83edfd92e",
         ],
         "weave-reframe" => &[
-            // Last distribution before MITNC-1.0 (52-r3), LF and CRLF.
+            // 52-r4, LF and CRLF.
+            "591597c119e0b11ec44f184f33f7f5aed06de4aed200c972c661bc0049be930a",
+            "5c70b8de374c812b79abd516d4b8777424c1aa20236d146cc01fabf4d5082e61",
+            // 52-r3, before per-skill license metadata, LF and CRLF.
             "3bce0023437550f94ab879bce180127b7d1540f7b56e591fffb3debc9ef878e2",
             "9c653b6b3a0ef2083b17270ca1dc860758a24e0bd23e3ed725ce433950753f65",
             // First local skills bundle, LF and CRLF.
@@ -181,7 +200,10 @@ fn previous_release(name: &str, hash: blake3::Hash) -> bool {
             "0f035942d2f96168d3513283e90eacc247d20f9dec242971ab67b92b73fb4cb7",
         ],
         "weave-invent" => &[
-            // Last distribution before MITNC-1.0 (52-r3), LF and CRLF.
+            // 52-r4, LF and CRLF.
+            "df656f0d1e03bcbc7e31bc0b37fb1f99815a5953bb6544c09d6ca0c627318865",
+            "214cca8cae2b8b449b4706ad5f26d72808bf711e224887fd4f11cae1003d99c9",
+            // 52-r3, before per-skill license metadata, LF and CRLF.
             "46aded19192b0dae3d640fbd7fce1d72b364491b9779ad767253e78b72df7668",
             "7ce8d5143f70fefd8a2b58da7224d794b2c128ee58df6d386a92ca2c595308d9",
             // First local skills bundle, LF and CRLF.
@@ -189,7 +211,10 @@ fn previous_release(name: &str, hash: blake3::Hash) -> bool {
             "aa08229543aa9a7fec672b9509a3a61e58cbb326c3495121f8f805b709d93840",
         ],
         "weave-systems" => &[
-            // Last distribution before MITNC-1.0 (52-r3), LF and CRLF.
+            // 52-r4, LF and CRLF.
+            "f9bc708ae8a7040075dc4a7537ece552eae2ea2060351a66798679336e32adb7",
+            "ca23c29a1d2db2a40f044d745c096b81ff312e2718ac0851701ddc02e02fd9fb",
+            // 52-r3, before per-skill license metadata, LF and CRLF.
             "31f2c9f4df7d96d533eee52c71889b8cfc321e47bf9ef8f094872618796846e2",
             "3780c1a09227255f7020485f53373a25f99378191a3b8e8e437f139b57992ae8",
             // First local skills bundle, LF and CRLF.
@@ -197,7 +222,10 @@ fn previous_release(name: &str, hash: blake3::Hash) -> bool {
             "15670899cc7a286ad02e03fab19a591d141d4abbc63c791edb30cf088b63f9c2",
         ],
         "weave-unblock" => &[
-            // Last distribution before MITNC-1.0 (52-r3), LF and CRLF.
+            // 52-r4, LF and CRLF.
+            "a93860f032e823df473e9f3c8d1a5f0fe515260d5b918b1992fe0f58fbee6082",
+            "95f89a1506c9d4d4ba5a3cd290e2f47b924562ebe4ee6cddf3ec4ba9c381909c",
+            // 52-r3, before per-skill license metadata, LF and CRLF.
             "e3256bb7ea4edf5340f16d1b1e9cdf152d9ff0401e6237b3668c5a97aaed7f59",
             "bb240d85aaf6b2d1d39107d7f911bb7faaf9638a61c5651bfa5354f998a23e89",
             // First local skills bundle, LF and CRLF.
@@ -205,7 +233,10 @@ fn previous_release(name: &str, hash: blake3::Hash) -> bool {
             "cadd595c486d6156e20b3bf559f176f53ea586d95cc75e4cbc40ed311572ebdd",
         ],
         "weave-further" => &[
-            // Last distribution before MITNC-1.0 (52-r3), LF and CRLF.
+            // 52-r4, LF and CRLF.
+            "dc39fa3411cbee833fe0e9e88496b27c788a336bbe4ccbb377afc3248beca1a5",
+            "8140554245aa5479ed01eed880439323b343ad42dbe7f01792d60182d9ca40d8",
+            // 52-r3, before per-skill license metadata, LF and CRLF.
             "88bad130c6e2e629d29aa8637a466028a0e8b138c12454ac30a2110b0190a248",
             "6d2575fadcfa5d1b0900589199ef999cdcbbc40b1d64b48e0bdb866f969560f2",
             // Earlier seven-skill bundle, LF and CRLF.
@@ -245,7 +276,7 @@ fn missing(root: &Path) -> Result<Vec<SkillFile>> {
                     }
                     let hash = blake3::hash(&existing);
                     ensure!(
-                        filename == "SKILL.md" && previous_release(name, hash),
+                        previous_release(name, filename, hash),
                         "existing .agents/skills/{name}/{filename} differs, review before installing"
                     );
                     previous = Some(hash);

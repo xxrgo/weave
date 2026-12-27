@@ -8,7 +8,7 @@ The [install prompts](../README.md#install-with-your-agent) keep a private copy 
 
 Open **the project you want to work on** in your coding agent. Choose the [first-install prompt](../README.md#install-with-your-agent) for your source. If you already use Weave here, [check the upgrade instructions](#upgrade-a-prepared-project) first.
 
-Weave uses [MITNC-1.0](../LICENSE). Section 2(c) preserves independent developers’ choice of tools.
+Weave uses the [MIT License](../LICENSE). Keep the license with any skill you copy.
 
 Setup adds a local index, a project copy of Weave if requested, skills and a short note in your project instructions. [Memory](memory.md) is optional and off by default. You can skip it and still use Weave. Start a fresh chat in the same project and ask your next coding question as usual.
 
@@ -73,7 +73,7 @@ A new worktree may contain the project note while lacking installed skills or a 
 
 ## Upgrade a prepared project
 
-Copy the [update prompt](migrations/52-r4/update.md) into your project's chat. For an older index, replacement CLI or shared installation, use the [migration prompt](migrations/52-r4/migrate.md). Both work in any project. Print them from the trusted target executable with `weave guide update` and `weave guide migrate`. The [prompt history](migrations/README.md) tracks revisions separately from installations.
+Copy the [update prompt](migrations/52-r5/update.md) into your project's chat. For an older index, replacement CLI or shared installation, use the [migration prompt](migrations/52-r5/migrate.md). Both work in any project. Print them from the trusted target executable with `weave guide update` and `weave guide migrate`. The [prompt history](migrations/README.md) tracks revisions separately from installations.
 
 This build uses extractor generation **52**. Check the executable's hash and `weave guide project --json` before replacing a client. Back up local state and instructions. Update all clients of an index together, including any editor integration. An old client can refuse a newer graph. Use `scan --no-refresh` to inspect existing project evidence without publishing a graph, or `--stateless` to skip all project state.
 

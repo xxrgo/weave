@@ -1,7 +1,7 @@
 ---
 name: weave-init
 description: Set up Weave in a project, check what reaches the agent or refresh project knowledge when requested.
-license: LicenseRef-MITNC-1.0
+license: MIT
 ---
 
 Use the intended project root and a trusted executable. Respect existing instructions, approvals and storage limits. Preview the project note with `weave guide project`.

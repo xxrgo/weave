@@ -36,11 +36,8 @@ fn each_portable_skill_matches_its_guide_and_licensed_project_copy() {
         );
         let text = String::from_utf8(bytes).unwrap();
         let (header, _) = text.split_once("\n---\n").unwrap();
-        assert!(
-            header
-                .lines()
-                .any(|line| line == "license: LicenseRef-MITNC-1.0")
-        );
+        assert!(header.lines().any(|line| line == "license: MIT"));
+        assert!(include_str!("../LICENSE").starts_with("MIT License\n"));
         assert!(!header.contains("disable-model-invocation") && !header.contains("user-invocable"));
         fs::write(&installed, text.replace('\n', "\r\n")).unwrap();
     }
@@ -75,4 +72,29 @@ fn a_read_only_explanation_in_an_unparsed_project_uses_no_notebook() {
     fs::write(root.join("prefs.ini"), "[folder]\npath=drafts\n").unwrap();
     assert_ne!(answer["snapshot"], run("prefs.ini:2")["snapshot"]);
     assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+}
+
+#[test]
+fn edited_license_blocks_the_entire_skill_update() {
+    let clean = tempdir().unwrap();
+    let teach = || {
+        Command::new(env!("CARGO_BIN_EXE_weave"))
+            .current_dir(clean.path())
+            .arg("teach")
+            .output()
+            .unwrap()
+    };
+    assert!(teach().status.success());
+    let skills = clean.path().join(".agents/skills");
+    let first = skills.join("weave-init/LICENSE");
+    let last = skills.join("weave-further/LICENSE");
+    fs::remove_file(&first).unwrap();
+    let mut edited = fs::read(&last).unwrap();
+    edited.push(b' ');
+    fs::write(&last, &edited).unwrap();
+    let result = teach();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("weave-further/LICENSE"));
+    assert!(!first.exists());
+    assert_eq!(fs::read(last).unwrap(), edited);
 }
